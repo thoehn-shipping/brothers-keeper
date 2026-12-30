@@ -7,10 +7,10 @@ const blobs = new BlobsServer({ directory: dir, token: "t" }), { port: bp } = aw
 export const store = getStore({ name: "keeper", siteID: "s", token: "t", edgeURL: u, uncachedEdgeURL: u, consistency: "strong" });
 const types = { html: "text/html", js: "text/javascript", css: "text/css", png: "image/png", webmanifest: "application/manifest+json" };
 export const server = http.createServer(async (q, r) => {
-  const url = "http://localhost:" + port + q.url;
+  const url = "http://" + q.headers.host + q.url;
   if (q.url.startsWith("/api/")) {
     const parts = []; for await (const c of q) parts.push(c);
-    const res = await handle(new Request(url, { method: q.method, headers: q.headers, body: ["GET", "HEAD"].includes(q.method) ? undefined : Buffer.concat(parts) }), { store, ip: "local", code: "test-family" });
+    const res = await handle(new Request(url, { method: q.method, headers: q.headers, body: ["GET", "HEAD"].includes(q.method) ? undefined : Buffer.concat(parts) }), { store, ip: "local", code: "test-family", test: q.headers.host.startsWith("localhost"), now: q.headers["x-now"] ? new Date(q.headers["x-now"]) : undefined, ask: async x => { console.log("ask", x.what, x.words, !!x.image); return { calories: 520, protein: 38 }; } });
     const h = Object.fromEntries(res.headers); if (h["set-cookie"]) h["set-cookie"] = h["set-cookie"].replace(" Secure;", "");
     r.writeHead(res.status, h); return r.end(Buffer.from(await res.arrayBuffer()));
   }

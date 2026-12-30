@@ -67,7 +67,7 @@ document.addEventListener("visibilitychange", check);
 addEventListener("online", check);
 
 let done;
-window.keeper = { ready: new Promise(r => done = r) };
+window.keeper = { api, ready: new Promise(r => done = r) };
 const enter = async () => { await load(); $("login").hidden = true; done({ db, assets, uid: me }); syncAlerts(); };
 
 /* ---------- logging in ---------- */
@@ -126,7 +126,7 @@ async function subscribe() {
   const old = sub?.options?.applicationServerKey;
   if (old && String(new Uint8Array(old)) !== String(k)) { await sub.unsubscribe(); sub = null; }
   sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
-  await api("/alerts", { method: "POST", body: { sub: sub.toJSON() } });
+  await api("/alerts", { method: "POST", body: { sub: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
   on = true; bars();
 }
 // each time the app opens, make sure the server still has this phone
@@ -149,16 +149,19 @@ async function turnOff() {
 function bars() {
   if (!me) return;
   $("alertBar").hidden = on || !can || Notification.permission !== "default";
-  $("alertState").textContent = on ? "On. Nudges and cheat days come straight to this phone."
+  $("alertState").textContent = on ? "On. You get nudges, a heads up when someone has a bad day, and an 8pm reminder if something isn't logged."
     : !can ? (iphone && !installed() ? "Add the app to your home screen and open it from there to get alerts." : "This browser can't get alerts.")
     : Notification.permission === "denied" ? "Blocked. Turn them on in your phone's Settings, under Notifications." : "Off.";
   $("alertSwitch").textContent = on ? "Turn off alerts" : "Turn on alerts"; $("alertSwitch").className = on ? "" : "go"; $("alertSwitch").hidden = !can;
   $("alertTest").hidden = !on;
+  $("eveningTest").hidden = !on || !/--|^localhost$/.test(location.hostname);
   $("adminBox").hidden = !admin;
 }
 $("alertOn").onclick = turnOn;
 $("alertSwitch").onclick = () => on ? turnOff().then(() => say("Alerts are off."), e => say(e.say || "Try again.")) : turnOn();
 $("alertTest").onclick = async () => { try { say((await api("/alerts/test", { method: "POST" })).pushed ? "Sent. Check your lock screen." : "It didn't go through. Turn alerts off and on again."); } catch (e) { say(e.say); } };
+
+$("eveningTest").onclick = async () => { try { const o = await api("/alerts/evening", { method: "POST" }); say(o.pushed ? "Sent. Check your lock screen." : "Nothing sent: everything is logged today."); } catch (e) { say(e.say); } };
 
 /* ---------- settings ---------- */
 $("gear").onclick = () => {
