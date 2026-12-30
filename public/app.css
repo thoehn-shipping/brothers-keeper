@@ -108,3 +108,10 @@ nav{padding-bottom:max(12px,env(safe-area-inset-bottom))}body{padding-bottom:cal
 #check .row{margin-bottom:14px}.ckl{margin:0;padding-left:24px;display:grid;gap:12px;font-size:17px;line-height:1.35}#ckHabits{background:var(--soft);border-radius:16px;padding:16px}.ckl b{font-weight:600}
 .yes,.fell{min-height:64px;border-radius:16px;color:#fff;font-size:20px}.yes{background:#0b7a3b}.fell{background:#a80012}
 .mynote{background:var(--soft);border-radius:12px;padding:10px 12px;white-space:pre-line;overflow-wrap:anywhere}.cl.kl{background:#0b7a3b}
+
+/* feed check-ins, monthly bet, calories */
+.shot.txt.good{background:#0b7a3b;color:#fff}.shot.txt.badday{background:#a80012;color:#fff}.shot.txt>div{text-align:center}.shot.txt .big{font-size:88px;line-height:1}.shot.txt.badday .big{font-size:56px}
+.mrow{display:grid;grid-template-columns:16px minmax(0,1fr) 76px 84px;gap:10px;align-items:center;min-height:40px}.mrow i{width:16px;height:16px;border-radius:50%;background:var(--c,none)}.mrow span{text-align:right}.mrow .big{font-size:32px}.mrow.head{min-height:0;font-size:14px;color:var(--dim)}
+#diet{max-width:884px;margin:auto;padding:10px 12px 0}.dbar{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;width:100%;border-radius:18px;padding:12px 14px;text-align:left;background:var(--soft)}.dbar.off{display:block;text-align:center;font-weight:500;color:var(--dim);background:none;border:1px dashed var(--line)}.dbar small{grid-column:1/-1;font-size:13px;font-weight:500;color:var(--dim)}
+.dl{display:block;font-size:14px;font-weight:500}.dl b{display:block;font-size:18px;font-weight:600}.dm{display:block;height:8px;border-radius:8px;background:var(--line);margin-top:5px;overflow:hidden}.dm i{display:block;height:100%;border-radius:8px;background:var(--ink)}
+.duo2,.frow{display:grid;grid-template-columns:1fr 1fr;gap:10px}.frow{border-top:1px solid var(--line);padding-top:12px}.frow p,.frow button{grid-column:1/-1;overflow-wrap:anywhere}#settings form button{justify-self:start}

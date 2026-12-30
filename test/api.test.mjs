@@ -8,9 +8,9 @@ let line = Promise.resolve(); const oneAtATime = (a, o) => o?.method?.toUpperCas
 const store = getStore({ fetch: oneAtATime, name: "k", siteID: "s", token: "t", edgeURL: u, uncachedEdgeURL: u, consistency: "strong" });
 test.after(() => srv.stop());
 const T = "my972cq2lijv5j", K = "my8zhvn35bnoyg", D = "my97dad0k1q2w3";
-let ip = "1";
+let ip = "1", now, guess = { calories: 520.4, protein: 38 }, asked;
 async function call(method, p, body, cookie = "", raw) {
-  const r = await handle(new Request("https://x.test/api" + p, { method, headers: { "x-bk": "1", cookie }, body: raw || (body && JSON.stringify(body)) }), { store, ip, code: "our-family" });
+  const r = await handle(new Request("https://x.test/api" + p, { method, headers: { "x-bk": "1", cookie }, body: raw || (body && JSON.stringify(body)) }), { store, ip, code: "our-family", now, ask: async q => { asked = q; return guess; } });
   const type = r.headers.get("content-type"); return { s: r.status, b: type === "application/json" ? await r.json() : null, c: (r.headers.get("set-cookie") || "").split(";")[0] };
 }
 const login = (id, pin) => call("POST", "/login", { code: "Our-Family ", id, pin });
@@ -73,6 +73,21 @@ test("notes are private and scrambled", async () => {
   assert.equal((await call("GET", "/state", null, tim)).b.lists.notes[id].text, "my secret note");
   const k = (await call("GET", "/state", null, kev)).b; assert.deepEqual(k.lists.notes, {}); assert.equal(JSON.stringify(k).includes("secret"), false);
   assert.equal((await store.get("n/" + T + "/2026")).includes("secret"), false);
+});
+test("calories are private, guesses work", async () => {
+  await save(tim, "set", "diet", T, { pid: T, cal: 2400, pro: 170, on: true }); await save(tim, "set", "food", T + "_2026-12-30", { pid: T, items: { a: { cal: 777, pro: 38 } } });
+  assert.equal((await save(kev, "set", "diet", T, { pid: K })).s, 403); const l = (await call("GET", "/state", null, tim)).b.lists;
+  assert.equal(l.diet[T].cal, 2400); assert.equal(l.food[T + "_2026-12-30"].items.a.cal, 777); const k = JSON.stringify((await call("GET", "/state", null, kev)).b); assert.ok(!k.includes("777") && !k.includes("2400"));
+  assert.deepEqual((await call("POST", "/estimate", { what: "Lunch", text: "eggs" }, tim)).b, { cal: 520, pro: 38 });
+  const pic = (await call("POST", "/photo", null, kev, new Uint8Array([0xff, 0xd8, 0xff, 9]))).b.id; assert.equal((await call("POST", "/estimate", { what: "Lunch", photo: pic }, tim)).s, 404);
+  await call("POST", "/estimate", { what: "Lunch", photo: pic }, kev); assert.ok(asked.image); guess = null; assert.equal((await call("POST", "/estimate", { what: "Lunch", text: "x" }, tim)).s, 502); assert.equal((await call("POST", "/estimate", { what: "Lunch" }, tim)).s, 400);
+});
+test("likes on check-ins, and no answer by midnight is a bad day", async () => {
+  const id = T + "_2027-01-01"; now = new Date("2027-01-02T15:00:00Z"); let l = (await call("GET", "/state", null, tim)).b.lists; assert.deepEqual(l.cheats, {});
+  await save(tim, "set", "checks", id, { pid: T, date: "2027-01-01", kept: true }); assert.equal((await save(kev, "update", "checks", id, { props: { [K]: true } })).s, 200); assert.equal((await save(kev, "update", "checks", id, { kept: false })).s, 403);
+  now = new Date("2027-01-03T04:59:00Z"); assert.deepEqual((await call("GET", "/state", null, tim)).b.lists.cheats, {});
+  now = new Date("2027-01-03T05:01:00Z"); const s = (await call("GET", "/state", null, tim)).b; assert.deepEqual(Object.keys(s.lists.cheats), [K + "_2027-01-01"]); assert.equal(s.lists.cheats[K + "_2027-01-01"].auto, true);
+  assert.deepEqual(s.lists.checks[id].props, { [K]: true }); assert.equal((await call("GET", "/rev", null, tim)).b.rev, s.rev); now = undefined;
 });
 test("8pm reminder: only at 8pm where you are, once, and only what's missing", async () => {
   const e = createECDH("prime256v1"); e.generateKeys(); const keys = { p256dh: e.getPublicKey("base64url"), auth: randomBytes(16).toString("base64url") };

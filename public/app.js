@@ -9,9 +9,9 @@ const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k
 const WINDOW=35,VIEWS=['today','feed','history'];
 const KIND={meal:'Meal',workout:'Workout'},SLOTS=['breakfast','lunch','dinner'],ALL=['workout',...SLOTS],cap=x=>x[0].toUpperCase()+x.slice(1);
 let db,assets,uid=null,me=null,view='today',photo=null,pokeTo=null,floor=iso(-WINDOW),busy=false;
-const people=new Map,posts=new Map,days=new Map,nudges=new Map,stakes=new Map,loaded={};
+const people=new Map,posts=new Map,days=new Map,nudges=new Map,loaded={};
 const weights=new Map,goals=new Map,cheats=new Map,plans=new Map,checks=new Map,TYPE={crossfit:'CrossFit',cardio:'Run or cardio',recovery:'Recovery day',other:'Other'};
-const notes=new Map;let wWho=null,woOn=null;
+const notes=new Map,food=new Map,diet=new Map,profile=new Map,paid=new Map;let wWho=null,woOn=null;
 
 /* saving */
 const chain={};
@@ -30,8 +30,8 @@ const name=p=>people.get(p)?.name||'Someone';
 const SNACKS=2; /* snacks a day before it turns red */
 const ok=x=>!!(x.photo||x.caption);
 /* nothing counts before the start day; anyone who joins later starts on the day they join */
-/* the test version pretends everyone started two days ago */
-const TEST=/--|^localhost$/.test(location.hostname),START=TEST?iso(-2):'2027-01-01',BET='2027-01-04';
+/* the test version started a few days early, so there's something to answer right away */
+const TEST=/--|^localhost$/.test(location.hostname),START=TEST?'2026-12-29':'2027-01-01';
 const joined=p=>{if(TEST)return START;const d=iso(0,new Date(people.get(p).at));return d>START?d:START};
 function status(p,d){
  const of=d>=joined(p)?ALL.length:0;
@@ -42,11 +42,11 @@ function status(p,d){
  for(const k of SLOTS)if(extra&&!has.has(k)){has.add(k);extra--}
  const got=has.size;return{got,of,full:of>0&&got===ALL.length,has,workout:+has.has('workout'),meal:SLOTS.filter(k=>has.has(k)).length}}
 /* the streak comes from the morning check-in, which answers for the day before.
-   Forget to check in and the app asks about that day later, up to three days back. After that the streak ends */
-const GRACE=3;
+   No answer by midnight and the server marks it as a bad day */
 const miss=(p,d)=>cheats.has(p+'_'+d),kept=(p,d)=>checks.has(p+'_'+d)&&!miss(p,d),answered=(p,d)=>miss(p,d)||kept(p,d);
-const pending=p=>[...Array(GRACE)].map((_,i)=>iso(i-GRACE)).filter(d=>d>=joined(p)&&!answered(p,d));
-function streak(p){let i=-1,n=0;while(i>=-GRACE&&!answered(p,iso(i)))i--;while(n<3000&&kept(p,iso(i))){n++;i--}return n}
+const pending=p=>iso(-1)>=joined(p)&&!answered(p,iso(-1))?[iso(-1)]:[];
+const runTo=(p,d)=>{let n=0;while(n<3000&&kept(p,iso(-n,parse(d))))n++;return n};
+const streak=p=>runTo(p,iso(answered(p,iso(-1))?-1:-2));
 function best(p){let b=0,n=0,last='';for(const d of[...checks.values()].filter(x=>x.pid===p&&kept(p,x.date)).map(x=>x.date).sort()){n=last&&iso(1,parse(last))===d?n+1:1;last=d;b=Math.max(b,n)}return b}
 const offDays=p=>[...cheats.values()].filter(x=>x.pid===p&&String(x.date).startsWith(iso().slice(0,7))).length;
 function syncDay(d){const s=status(me,d),x={pid:me,date:d,got:s.got,of:s.of,full:s.full};days.set(me+'_'+d,x);return save('days/'+me+'_'+d,r=>r.set(x))}
@@ -73,8 +73,8 @@ function goalList(p,mine){const g=goalsOf(p);return g.length?`<details class="go
 function lead(){const r=live().map(([p])=>({p,n:streak(p)})).sort((a,b)=>b.n-a.n);
  return r.map(x=>{const pl=1+r.filter(y=>y.n>x.n).length;return`<button class="${col(x.p)}${x.n&&pl===1?' top':''}" data-jump="${esc(x.p)}" aria-label="${esc(name(x.p))}: ${x.n} day streak${x.n?', place '+pl:''}"><b>${esc(name(x.p))}</b><span class="big">${x.n}</span></button>`}).join('')}
 function startNote(){const go=Math.round((parse(START)-parse(iso()))/864e5);return go<0?'':go?`Streaks start ${esc(nice(START))}. ${go===1?'1 day':go+' days'} to go. First check-in is the next morning.`:'Day one is today. First check-in is tomorrow morning.'}
-function tiles(p,n){const b=best(p);return`<div class="tiles"><div class="ok"><span>Streak${b>n?`<small>Best: ${b}</small>`:''}</span><span class="big">${n}<small> ${n===1?'day':'days'}</small></span></div><div class="bad"><span>Days off this month</span><span class="big">${offDays(p)}</span></div></div>`}
-function offLine(p,d){return miss(p,d)?'<p class="cl"><b>Day off.</b></p>':kept(p,d)?'<p class="cl kl"><b>Habits kept.</b></p>':''}
+function tiles(p,n){const b=best(p);return`<div class="tiles"><div class="ok"><span>Streak${b>n?`<small>Best: ${b}</small>`:''}</span><span class="big">${n}<small> ${n===1?'day':'days'}</small></span></div><div class="bad"><span>Bad Days<small>This month</small></span><span class="big">${offDays(p)}</span></div></div>`}
+function offLine(p,d){return miss(p,d)?'<p class="cl"><b>Bad day.</b></p>':kept(p,d)?'<p class="cl kl"><b>Habits kept.</b></p>':''}
 function moves(){const m=monday(),t=iso();return live().sort((a,b)=>(b[0]===me)-(a[0]===me)).map(([p])=>{const mine=p===me,w=[...posts].filter(([,x])=>x.pid===p&&x.kind==='workout'&&ok(x)),pl=plans.get(p),now=w.filter(([,x])=>x.date===t);
  const rows=['crossfit','cardio','recovery'].map(k=>{const n=new Set(w.filter(([,x])=>x.type===k&&x.date>=m&&x.date<=t).map(([,x])=>x.date)).size,g=Math.min(7,Math.max(0,Math.round(+pl?.[k]||0)));return g||n?`<div class="tl"><span>${TYPE[k]}</span><span class="bar">${[...Array(Math.max(g,n))].map((_,i)=>`<i class="${i<n?'y':''}"></i>`).join('')}</span><span class="big">${n}${g?'/'+g:''}</span></div>`:''}).join('');
  return`<div class="mv ${col(p)}"><h3>${esc(name(p))}</h3>${now.map(([k,x])=>`<div class="row"><p class="grow"><b>${what(x)}</b>${x.caption?'<br>'+esc(x.caption):''}</p>${mine?`<button data-wo="${esc(k)}">${x.type||x.caption?'Edit':'Add type or comment'}</button>`:''}</div>`).join('')||'<p class="dim">No workout posted yet today.</p>'}${rows?'<b>This week</b>'+rows:''}${mine?`<div><button data-plan>${pl?'Change weekly plan':'Set a weekly plan'}</button></div>`:''}</div>`}).join('')}
@@ -83,22 +83,31 @@ function side(p){const s=status(p,iso()),mine=p===me,n=streak(p);
  const todo=mine&&(pending(p).length||!weights.has(p+'_'+iso()));
  return`<article class="side ${col(p)}" id="c-${esc(p)}"><header><h2>${esc(name(p))}</h2></header>${mine?`<button class="ci${todo?'':' done'}" data-checkin>${pending(p).length?'Check in: how was yesterday?':todo?'Check in':'Change my check-in'}</button>`:''}${tiles(p,n)}${weightBox(p,mine)}<div class="two">${count('workout','Workout',s.workout,1,mine,s)}${count('meal','Meals',s.meal,3,mine,s)}</div>${mine?'<div class="duo"><button data-new="workout">Add workout</button><button data-new="meal">Add meal</button></div>':''}${snackBox(p,mine)}${goalList(p,mine)}<div class="end">${mine?'':`<button data-poke="${esc(p)}">Nudge ${esc(name(p))}</button>`}</div></article>`}
 const monday=(n=0)=>iso(n*7-(new Date().getDay()+6)%7);
-const stakeFor=m=>[...stakes].filter(x=>x[0]<=m).sort((a,b)=>b[0].localeCompare(a[0]))[0]?.[1].text||'';
 const names=a=>a.length<2?a[0]||'':a.slice(0,-1).join(', ')+' and '+a.at(-1);
-function score(m){return live().map(([p])=>{const ds=[...Array(7)].map((_,i)=>{const d=iso(i,parse(m));return d<=iso()&&d>=joined(p)&&status(p,d).full});return{p,ds,n:ds.filter(Boolean).length,in:joined(p)<=m}})}
-function outcome(m){const r=score(m).filter(x=>x.in);if(r.length<2)return null;const hi=Math.max(...r.map(x=>x.n)),lo=Math.min(...r.map(x=>x.n));return{hi,lo,top:r.filter(x=>x.n===hi).map(x=>name(x.p)),low:r.filter(x=>x.n===lo).map(x=>name(x.p))}}
-function week(){const m=monday(),r=score(m),o=outcome(m),l=outcome(monday(-1)),st=stakeFor(m),ls=stakeFor(monday(-1)),D='MTWTFSS';
- const head=!o?'Practice week':o.hi===o.lo?`All tied at ${o.hi}`:`${names(o.top)} ${o.top.length>1?'lead':'leads'} by ${o.hi-o.lo}`;
- const late=o?r.filter(x=>!x.in).map(x=>name(x.p)):[];
- return`<div class="wrap stack"><h2>${esc(head)}</h2>${o?'':`<p class="dim">${iso()<BET?'The weekly bet starts '+esc(nice(BET))+'.':'Scoring starts on the first Monday with at least two people on the board.'}</p>`}${r.map(x=>`<div class="wk ${col(x.p)}"><b>${esc(name(x.p))}</b><div class="pips" aria-label="${x.n} days finished">${x.ds.map((y,i)=>`<span class="${y?'y':''}">${D[i]}</span>`).join('')}</div><span class="big">${x.n}</span></div>`).join('')}${late.length?`<p class="dim">${esc(names(late))} joined midweek, so scoring starts for them on Monday.</p>`:''}<div class="owe row"><p class="grow">${st?`Fewest finished days by Sunday: <b>${esc(st)}</b>`:'Nothing on the line yet.'}</p><button data-stake>${st?'Change':'Set the stakes'}</button></div>${l?`<p class="owe"><b>Last week:</b> ${l.hi===l.lo?`a tie at ${l.hi}, so nobody owes.`:esc(`${names(l.top)} won with ${l.hi}. ${names(l.low)} finished ${l.lo}${ls?' and owes: '+ls:''}.`)}</p>`:''}</div>`}
+/* the monthly bet: shortest best streak of the month pays everyone else. Ties go to whoever had fewer bad days */
+const PAY=10,monthName=m=>parse(m+'-01').toLocaleDateString(undefined,{month:'long'});
+function table(m){const last=iso(-1,parse(iso(32,parse(m+'-01')).slice(0,8)+'01'));
+ return live().filter(([p])=>TEST||joined(p)<=m+'-01').map(([p])=>{let run=0,top=0;for(let d=m+'-01';d<=last;d=iso(1,parse(d))){run=kept(p,d)?run+1:0;top=Math.max(top,run)}
+  return{p,top,bad:[...cheats.values()].filter(x=>x.pid===p&&String(x.date).startsWith(m)).length,done:answered(p,last)||iso(-1)>last}}).sort((a,b)=>b.top-a.top||a.bad-b.bad)}
+function losers(t){const z=t.at(-1),low=t.filter(x=>x.top===z?.top&&x.bad===z.bad);return t.length>1&&low.length<t.length?low.map(x=>x.p):[]}
+function week(){const m=iso().slice(0,7),pm=iso(-1,parse(m+'-01')).slice(0,7),t=table(m),low=losers(t),old=table(pm),lost=losers(old),soon=iso()<START;
+ const rows=t.map(x=>`<div class="mrow ${col(x.p)}"><i></i><b>${esc(name(x.p))}</b><span>${x.bad}</span><span class="big">${x.top}</span></div>`).join('');
+ const final=old.length>1&&old.every(x=>x.done)&&old.some(x=>x.top||x.bad);let bill='';
+ if(final&&!lost.length)bill=`<p class="owe"><b>${esc(monthName(pm))}:</b> everyone tied, so nobody pays.</p>`;
+ if(final&&lost.length){const win=old.map(x=>x.p).filter(p=>!lost.includes(p));bill=lost.map(l=>{const did=paid.get(l)?.months?.[pm],mine=l===me;
+  return`<div class="owe stack"><p><b>${esc(monthName(pm))}:</b> ${mine?'you came':esc(name(l))+' came'} in last and ${mine?'owe':'owes'} ${esc(names(win.map(name)))} $${PAY}${win.length>1?' each':''}.${did?' <b>Paid.</b>':''}</p>${mine&&!did?`<div class="stack">${win.map(w=>{const u=profile.get(w)?.venmo;return u?`<a class="btn" target="_blank" rel="noopener" href="https://venmo.com/${encodeURIComponent(u)}?txn=pay&amount=${PAY}&note=${encodeURIComponent("Brother's Keeper, "+monthName(pm))}">Venmo ${esc(name(w))} $${PAY}</a>`:`<p class="dim">${esc(name(w))} hasn't added a Venmo username yet.</p>`}).join('')}<button data-paid="${pm}">I paid everyone</button></div>`:''}</div>`}).join('')}
+ return`<div class="wrap stack"><h2>${esc(monthName(soon?START.slice(0,7):m))} bet</h2><p>Last place in streaks pays everyone else $${PAY} on Venmo.</p>${soon?`<p class="dim">It starts ${esc(nice(START))}.</p>`:t.length<2?'<p class="dim">It takes at least two people who were here on the 1st.</p>':`<div class="mrow head"><i></i><b></b><span>Bad Days</span><span>Best streak</span></div>${rows}<p>${low.length?`If it ended today, <b>${esc(names(low.map(name)))}</b> would pay.`:'All tied right now.'}</p>`}${bill}</div>`}
 function board(){const ps=order().map(x=>x[0]).sort((a,b)=>(b===me)-(a===me));
  return ps.map(side).join('')}
 const blob=x=>/^[\w-]{8,64}$/.test(x.photo||'')?'/api/photo/'+x.photo:'';
 const pic=x=>blob(x)?`<img src="${blob(x)}" alt="">`:`<em class="typed">${esc(x.caption)}</em>`;
 const sorted=()=>[...posts].filter(x=>people.has(x[1].pid)&&(blob(x[1])||x[1].caption)).sort((a,b)=>b[1].date.localeCompare(a[1].date)||String(b[1].at).localeCompare(String(a[1].at)));
-const what=x=>{if(x.kind==='snack')return'Snack';if(x.kind==='meal'&&SLOTS.includes(x.slot))return cap(x.slot);if(x.kind!=='meal')return Object.hasOwn(TYPE,x.type||'')?'Workout - '+TYPE[x.type]:'Workout';const n=[...posts.values()].filter(y=>y.pid===x.pid&&y.date===x.date&&y.kind==='meal'&&y.photo&&y.at<=x.at).length;return'Meal '+n};
-function card([k,x]){const K=esc(k),t=new Date(x.at),who=Object.entries(x.props||{}).filter(e=>e[1]&&people.has(e[0])).map(e=>name(e[0])),on=!!x.props?.[me],n=esc(name(x.pid));
- return`<article class="post ${col(x.pid)}" id="p-${K}"><header><span class="dot" aria-hidden="true">${esc(name(x.pid).slice(0,1).toUpperCase())}</span><div class="grow" style="line-height:1.25"><b>${n}</b><br><span class="dim">${what(x)}</span></div>${x.pid===me?`<button class="text" data-del="${K}">Delete</button>`:''}</header>${blob(x)?`<div class="shot${x.kind==='workout'?' fit':''}" data-shot="${K}"><img src="${blob(x)}" loading="lazy" draggable="false" alt="${what(x)} from ${n}"></div>`:`<div class="shot txt" data-shot="${K}"><p>${esc(x.caption)}</p></div>`}<div class="acts"><button class="like" data-like="${K}" aria-pressed="${on}" aria-label="Like">💪🏼</button><span>${who.length?'Liked by <b>'+esc(names(who))+'</b>':''}</span></div>${x.caption&&blob(x)?`<p style="padding:2px 20px 0;overflow-wrap:anywhere;white-space:pre-line"><b>${n}</b> ${esc(x.caption)}</p>`:''}<p class="dim" style="padding:2px 20px 0;font-size:14px">${esc(nice(x.date))}${isNaN(t)?'':', '+esc(t.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}</p></article>`}
+/* check-ins show up in the feed too */
+const events=()=>[['checks',checks],['cheats',cheats]].flatMap(([c,m])=>[...m].filter(([k,x])=>x.date>=floor&&people.has(x.pid)&&(c==='cheats'||kept(x.pid,x.date))).map(([k,x])=>[c+'/'+k,{...x,good:c==='checks',ev:true}]));
+const feed=()=>[...sorted(),...events()].sort((a,b)=>String(b[1].at).localeCompare(String(a[1].at)));
+const what=x=>{if(x.ev)return'Check-in';if(x.kind==='snack')return'Snack';if(x.kind==='meal'&&SLOTS.includes(x.slot))return cap(x.slot);if(x.kind!=='meal')return Object.hasOwn(TYPE,x.type||'')?'Workout - '+TYPE[x.type]:'Workout';const n=[...posts.values()].filter(y=>y.pid===x.pid&&y.date===x.date&&y.kind==='meal'&&y.photo&&y.at<=x.at).length;return'Meal '+n};
+function card([k,x]){const run=x.good?runTo(x.pid,x.date):0,K=esc(k),t=new Date(x.at),who=Object.entries(x.props||{}).filter(e=>e[1]&&people.has(e[0])).map(e=>name(e[0])),on=!!x.props?.[me],n=esc(name(x.pid));
+ return`<article class="post ${col(x.pid)}" id="p-${K}"><header><span class="dot" aria-hidden="true">${esc(name(x.pid).slice(0,1).toUpperCase())}</span><div class="grow" style="line-height:1.25"><b>${n}</b><br><span class="dim">${what(x)}</span></div>${x.pid===me&&!x.ev?`<button class="text" data-del="${K}">Delete</button>`:''}</header>${x.ev?`<div class="shot txt ${x.good?'good':'badday'}" data-shot="${K}"><div>${x.good?`<span class="big">${run}</span><p>${run===1?'day. A new streak starts.':'days. Streak continued!'}</p>`:`<span class="big">Bad day</span><p>${x.auto?"No check-in, so it counts.":'Fell off. Starting fresh.'}</p>`}</div></div>`:blob(x)?`<div class="shot${x.kind==='workout'?' fit':''}" data-shot="${K}"><img src="${blob(x)}" loading="lazy" draggable="false" alt="${what(x)} from ${n}"></div>`:`<div class="shot txt" data-shot="${K}"><p>${esc(x.caption)}</p></div>`}<div class="acts"><button class="like" data-like="${K}" aria-pressed="${on}" aria-label="Like">💪🏼</button><span>${who.length?'Liked by <b>'+esc(names(who))+'</b>':''}</span></div>${x.caption&&blob(x)?`<p style="padding:2px 20px 0;overflow-wrap:anywhere;white-space:pre-line"><b>${n}</b> ${esc(x.caption)}</p>`:''}<p class="dim" style="padding:2px 20px 0;font-size:14px">${x.ev?'For '+esc(nice(x.date).replace(/^(Y|T)/,c=>c.toLowerCase())).replace(/^tuesday|^thursday/,c=>c[0].toUpperCase()+c.slice(1)):esc(nice(x.date))}${isNaN(t)?'':', '+esc(t.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}</p></article>`}
 const myNudge=()=>{const last=[...posts.values()].reduce((a,x)=>x.pid===me&&x.at>a?x.at:a,'');return[...nudges].map(([k,v])=>({k,...v})).filter(n=>(n.to||n.k)===me&&!n.seen&&(n.cheat||n.at>last)).sort((a,b)=>b.at.localeCompare(a.at))[0]};
 function draw(){
  $('gear').hidden=!me;$('date').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
@@ -112,9 +121,9 @@ function draw(){
  $('nudge').hidden=!nu;$('nudge').classList.toggle('bad',!!nu?.cheat);if(nu)$('nudgeText').textContent=name(nu.from)+': '+nu.text;
  for(const s of document.querySelectorAll('[data-view]'))s.hidden=s.dataset.view!==view;
  for(const b of document.querySelectorAll('[data-go]'))b.dataset.go===view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
- if(view==='today'){$('board').className=people.size>2?'many':'';put($('startNote'),startNote());$('startNote').hidden=!startNote();put($('board'),board());put($('moves'),moves());put($('week'),week());const l=sorted().filter(x=>x[1].date===iso());put($('todayFeed'),l.length?'<div class="thumbs">'+l.map(([k,x])=>`<button class="${col(x.pid)}" data-see="${esc(k)}" aria-label="${what(x)} from ${esc(name(x.pid))}">${pic(x)}<span>${what(x)}</span></button>`).join('')+'</div>':'<p class="none">Nothing yet today. First one to post sets the pace.</p>')}
- if(view==='feed')put($('allFeed'),sorted().map(card).join('')||'<p class="none" style="padding-inline:16px">No photos yet. Tap Post to add the first one.</p>');
- if(view==='history')put($('grid'),live().map(([p])=>{let c='';for(let i=-34;i<=0;i++){const d=iso(i),s=status(p,d);c+=`<button data-day="${d}" data-who="${esc(p)}" ${s.of?'':'disabled'} class="${s.full?'full':!s.of?'no':''}${miss(p,d)?' ch':kept(p,d)?' kp':''}" style="--p:${s.of?Math.round(s.got/s.of*100):0}%" aria-label="${esc(name(p))}, ${esc(nice(d))}: ${s.got} of ${s.of} done${miss(p,d)?', day off':kept(p,d)?', habits kept':''}">${parse(d).getDate()}</button>`}return`<div class="${col(p)} stack"><h3 style="font-size:24px">${esc(name(p))}, ${streak(p)}-day streak</h3><div class="cells">${c}</div></div>`}).join(''));
+ if(view==='today'){$('board').className=people.size>2?'many':'';put($('diet'),dietBar());put($('startNote'),startNote());$('startNote').hidden=!startNote();put($('board'),board());put($('moves'),moves());put($('week'),week());const l=sorted().filter(x=>x[1].date===iso());put($('todayFeed'),l.length?'<div class="thumbs">'+l.map(([k,x])=>`<button class="${col(x.pid)}" data-see="${esc(k)}" aria-label="${what(x)} from ${esc(name(x.pid))}">${pic(x)}<span>${what(x)}</span></button>`).join('')+'</div>':'<p class="none">Nothing yet today. First one to post sets the pace.</p>')}
+ if(view==='feed')put($('allFeed'),feed().map(card).join('')||'<p class="none" style="padding-inline:16px">Nothing here yet. Tap Post to add the first one.</p>');
+ if(view==='history')put($('grid'),live().map(([p])=>{let c='';for(let i=-34;i<=0;i++){const d=iso(i),s=status(p,d);c+=`<button data-day="${d}" data-who="${esc(p)}" ${s.of?'':'disabled'} class="${s.full?'full':!s.of?'no':''}${miss(p,d)?' ch':kept(p,d)?' kp':''}" style="--p:${s.of?Math.round(s.got/s.of*100):0}%" aria-label="${esc(name(p))}, ${esc(nice(d))}: ${s.got} of ${s.of} done${miss(p,d)?', bad day':kept(p,d)?', habits kept':''}">${parse(d).getDate()}</button>`}return`<div class="${col(p)} stack"><h3 style="font-size:24px">${esc(name(p))}, ${streak(p)}-day streak</h3><div class="cells">${c}</div></div>`}).join(''));
  if($('dayview').open)drawDay();
  if($('weigh').open)drawWeigh();
 }
@@ -146,11 +155,31 @@ for(const f of ['cam','lib'])$(f).onchange=async e=>{const x=e.target.files[0];i
 $('library').onclick=()=>$('lib').click();
 $('postForm').onsubmit=async e=>{e.preventDefault();if(busy||!photo&&!$('caption').value.trim())return;busy=true;$('send').disabled=true;$('send').textContent='Posting…';
  try{if(photo&&!assets)throw{code:'invalid_argument'};const ph=photo?(await assets.upload(toBlob(photo))).id:'',x={pid:me,...(kind()==='workout'?{kind:'workout',type:$('wtype').value,caption:$('caption').value.trim()}:kind()==='snack'?{kind:'snack',caption:$('caption').value.trim()}:{kind:'meal',slot:kind(),caption:$('caption').value.trim()}),photo:ph,date:postDay(),at:new Date().toISOString(),props:{}},k=id();
-  await save('posts/'+k,r=>r.set(x));posts.set(k,x);$('post').close();photo=null;draw();toast(what(x)+' posted.');await syncDay(x.date);draw()
+  await save('posts/'+k,r=>r.set(x));posts.set(k,x);$('post').close();photo=null;draw();toast(what(x)+' posted.');guess(k,x);await syncDay(x.date);draw()
  }catch(err){fail(err)}finally{busy=false;kindUI();photoUI()}};
-async function like(k,only){const x=posts.get(k);if(!x||only&&x.props?.[me])return;const v=!x.props?.[me];posts.set(k,{...x,props:{...x.props,[me]:v}});draw();try{await save('posts/'+k,r=>r.update({props:{[me]:v}}))}catch(err){posts.set(k,x);draw();fail(err)}}
+async function like(k,only){const[c,i]=k.includes('/')?k.split('/'):['posts',k],m={posts,checks,cheats}[c],x=m.get(i);if(!x||only&&x.props?.[me])return;const v=!x.props?.[me];m.set(i,{...x,props:{...x.props,[me]:v}});draw();try{await save(c+'/'+i,r=>r.update({props:{[me]:v}}))}catch(err){m.set(i,x);draw();fail(err)}}
 let tap={};
 $('allFeed').addEventListener('click',e=>{const s=e.target.closest('[data-shot]');if(!s)return;const k=s.dataset.shot,n=Date.now();if(tap.k===k&&n-tap.t<350){tap={};like(k,true);const f=document.querySelector(`[data-shot="${CSS.escape(k)}"]`);f.classList.remove('pop');void f.offsetWidth;f.classList.add('pop');setTimeout(()=>f.classList.remove('pop'),850)}else tap={k,t:n}});
+
+/* calories and protein: private, optional, and only a best guess */
+const tracking=()=>!!diet.get(me)?.on;
+const eats=d=>[...posts].filter(([,x])=>x.pid===me&&x.date===d&&x.kind!=='workout').sort((a,b)=>String(a[1].at).localeCompare(String(b[1].at)));
+function totals(d){const f=food.get(me+'_'+d)?.items||{},t={cal:0,pro:0};for(const[k]of eats(d))if(f[k]){t.cal+=+f[k].cal||0;t.pro+=+f[k].pro||0}return t}
+function dietBar(){if(!tracking())return'<button class="dbar off" data-diet>Track my calories and protein (private)</button>';const g=diet.get(me),t=totals(iso()),n=x=>Math.round(x).toLocaleString();
+ const row=(l,v,goal,u)=>`<span><span class="dl">${l}<b>${n(v)}${goal?' / '+n(goal):''}${u}</b></span>${goal?`<span class="dm"><i style="width:${Math.min(100,v/goal*100)}%"></i></span>`:''}</span>`;
+ return`<button class="dbar" data-diet aria-label="Your calories and protein today. Private">${row('Calories',t.cal,g.cal,'')}${row('Protein',t.pro,g.pro,'g')}<small>Only you see this</small></button>`}
+const setFood=(d,fn)=>save('food/'+me+'_'+d,async r=>{const items={...food.get(me+'_'+d)?.items};fn(items);const x={pid:me,date:d,items,at:new Date().toISOString()};await r.set(x);food.set(me+'_'+d,x)});
+async function guess(k,x){if(!tracking()||x.kind==='workout')return;try{const g=await window.keeper.api('/estimate',{method:'POST',body:{what:what(x),text:x.caption||'',photo:x.photo||''}});await setFood(x.date,i=>i[k]={cal:g.cal,pro:g.pro});draw();if($('dietDlg').open)drawFood();toast(`About ${g.cal} calories, ${g.pro}g protein. Only you see this.`)}catch(e){toast(e?.say||"Couldn't guess that one. Tap your totals to type it in.")}}
+function drawFood(){const f=food.get(me+'_'+iso())?.items||{},l=eats(iso());put($('foodRows'),tracking()?l.map(([k,x])=>`<div class="frow"><p><b>${esc(what(x))}</b>${x.caption?' '+esc(x.caption.slice(0,80)):''}</p><label>Calories<input data-f="${esc(k)}" data-n="cal" type="number" inputmode="numeric" min="0" max="5000" value="${f[k]?+f[k].cal:''}"></label><label>Protein<input data-f="${esc(k)}" data-n="pro" type="number" inputmode="numeric" min="0" max="400" value="${f[k]?+f[k].pro:''}"></label>${f[k]?'':`<button type="button" data-guess="${esc(k)}">Guess for me</button>`}</div>`).join('')||'<p class="dim">Meals and snacks you log today will show up here.</p>':'')}
+function openDiet(){const g=diet.get(me)||{};$('gCal').value=g.cal||'';$('gPro').value=g.pro||'';$('dietOff').hidden=!tracking();$('foodRows')._h=null;drawFood();$('dietDlg').showModal()}
+$('dietForm').noValidate=true;
+$('dietForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const cal=Math.round(+$('gCal').value||0),pro=Math.round(+$('gPro').value||0);
+ if(cal&&cal<1200)return toast("That's too low to set here. Talk to a doctor or dietitian before going under 1,200.");if(cal>6000||pro>400||pro<0)return toast('Check those numbers.');busy=true;
+ try{const x={pid:me,cal,pro,on:true,at:new Date().toISOString()};await save('diet/'+me,r=>r.set(x));diet.set(me,x);const inputs=[...document.querySelectorAll('[data-f]')];
+  if(inputs.length)await setFood(iso(),i=>{for(const n of inputs){const k=n.dataset.f;if(n.value==='')continue;i[k]={cal:0,pro:0,...i[k],[n.dataset.n]:Math.min(n.dataset.n==='cal'?5000:400,Math.max(0,Math.round(+n.value||0)))}}});
+  $('dietDlg').close();draw();toast('Saved. Only you see this.')}catch(err){fail(err)}finally{busy=false}};
+$('dietOff').onclick=async()=>{try{const x={...diet.get(me),on:false};await save('diet/'+me,r=>r.set(x));diet.set(me,x);$('dietDlg').close();draw();toast('Tracking is off.')}catch(err){fail(err)}};
+$('venmoForm').onsubmit=async e=>{e.preventDefault();const u=$('venmoIn').value.trim().replace(/^@/,'');if(u&&!/^[\w-]{3,40}$/.test(u))return toast("That doesn't look like a Venmo username.");try{const x={pid:me,venmo:u};await save('profile/'+me,r=>r.set(x));profile.set(me,x);draw();toast('Saved.')}catch(err){fail(err)}};
 
 /* weight chart */
 function drawWeigh(){const p=wWho,l=lbs(p);$('weighTitle').textContent=p===me?'Your weight':name(p)+"'s weight";
@@ -179,14 +208,14 @@ $('ckA').onsubmit=async e=>{e.preventDefault();if(busy)return;const raw=$('ckW')
 async function answer(yes){if(busy||!ckDay)return;busy=true;const d=ckDay,k=me+'_'+d,x={pid:me,date:d,at:new Date().toISOString()};
  try{if(yes){if(miss(me,d)){await save('cheats/'+k,r=>r.delete());cheats.delete(k)}if(!checks.has(k)){await save('checks/'+k,r=>r.set({...x,kept:true}));checks.set(k,{...x,kept:true})}}
   else if(!miss(me,d)){await save('cheats/'+k,r=>r.set(x));cheats.set(k,x);if(checks.has(k)){await save('checks/'+k,r=>r.delete());checks.delete(k)}
-   for(const[p]of live())if(p!==me)await save('nudges/'+p+'_'+k,r=>r.set({from:me,to:p,text:'Fell off '+(d===yday()?'yesterday':'on '+nice(d))+'. Starting fresh today.',at:x.at,seen:false,cheat:true})).catch(console.warn)}
-  draw();const next=pending(me)[0];if(next){ckDay=next;ckStep(true);toast('Got it. One more day to answer.')}else{$('check').close();const n=streak(me);toast(yes?`Streak continued: ${n} ${n===1?'day':'days'}.`:'Logged. Today is a fresh start.')}
+   for(const[p]of live())if(p!==me)await save('nudges/'+p+'_'+k,r=>r.set({from:me,to:p,text:'Had a bad day yesterday. Starting fresh today.',at:x.at,seen:false,cheat:true})).catch(console.warn)}
+  draw();$('check').close();const n=streak(me);toast(yes?`Streak continued: ${n} ${n===1?'day':'days'}.`:'Logged. Today is a fresh start.')
  }catch(err){fail(err)}finally{busy=false}}
 $('post').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCheck(true)}});
 $('goalsBox').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCheck(true)}else maybeAsk()});
 /* pops up by itself when there's something to answer, and in the morning when there's no weight yet */
 function maybeAsk(){if(!me||document.hidden||document.querySelector('dialog[open]')||Date.now()-askedAt<18e5)return;if(pending(me).length||new Date().getHours()<12&&!weights.has(me+'_'+iso()))openCheck()}
-$('gear').addEventListener('click',()=>{const l=[...notes.values()].filter(x=>x.text).sort((a,b)=>b.date.localeCompare(a.date));put($('noteList'),l.map(x=>`<p class="mynote"><b>${esc(nice(x.date))}</b><br>${esc(x.text)}</p>`).join('')||'<p>No notes yet. You can add one at your morning check-in.</p>')});
+$('gear').addEventListener('click',()=>{$('venmoIn').value=profile.get(me)?.venmo||'';const l=[...notes.values()].filter(x=>x.text).sort((a,b)=>b.date.localeCompare(a.date));put($('noteList'),l.map(x=>`<p class="mynote"><b>${esc(nice(x.date))}</b><br>${esc(x.text)}</p>`).join('')||'<p>No notes yet. You can add one at your morning check-in.</p>')});
 function openGoals(){const g=goalsOf(me);for(const i of[0,1,2,3,4])$('goal'+i).value=g[i]||'';$('goalsBox').showModal()}
 $('goalsForm').onsubmit=async e=>{e.preventDefault();const x={pid:me,items:[0,1,2,3,4].map(i=>$('goal'+i).value.trim()).filter(Boolean),at:new Date().toISOString()};try{await save('goals/'+me,r=>r.set(x));goals.set(me,x);$('goalsBox').close();draw();toast('Habits saved.')}catch(err){fail(err)}};
 function openPlan(){for(const k of['crossfit','cardio','recovery'])$('pl-'+k).value=plans.get(me)?.[k]??0;$('plan').showModal()}
@@ -214,8 +243,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.like)return like(d.like);
  if(d.day){dayOn=d.day;dayWho=d.who;drawDay();$('dayview').showModal();$('dayview').scrollTop=0;return}
  if(d.see){$('dayview').close();view='feed';history.replaceState(null,'','#feed');draw();return document.getElementById('p-'+d.see)?.scrollIntoView()}
- if('stake'in d){$('stakeText').value=stakeFor(monday());put($('ideas'),['buys dinner','does 100 burpees','picks up the next grocery run'].map(t=>`<button type="button" data-idea="${esc(t)}">${esc(t)}</button>`).join(''));return $('stake').showModal()}
- if(d.idea)return void($('stakeText').value=d.idea);
+ if('diet'in d)return openDiet();
+ if(d.guess){const x=posts.get(d.guess);b.disabled=true;b.textContent='Guessing…';return x&&guess(d.guess,x).then(()=>{$('foodRows')._h=null;drawFood()})}
+ if(d.paid)return void save('paid/'+me,async r=>{const x={pid:me,months:{...paid.get(me)?.months,[d.paid]:true}};await r.set(x);paid.set(me,x);draw();toast('Marked as paid.')}).catch(fail);
  if(d.line)return void($('pokeText').value=d.line);
  if(d.poke)return poke(d.poke);
  try{
@@ -223,7 +253,6 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(x.photo)setTimeout(()=>{if(!undone)assets?.delete(x.photo).catch(()=>{})},8000)}
  }catch(err){fail(err)}
 });
-$('stakeForm').onsubmit=async e=>{e.preventDefault();const t=$('stakeText').value.trim();if(!t)return;const m=monday(),x={text:t,by:me,at:new Date().toISOString()};try{await save('stakes/'+m,r=>r.set(x));stakes.set(m,x);$('stake').close();draw();toast('Stakes set.')}catch(err){fail(err)}};
 $('pokeForm').onsubmit=async e=>{e.preventDefault();const t=$('pokeText').value.trim();if(!t)return;if(busy)return;busy=true;try{const r=await save('nudges/'+pokeTo+'_'+me,r=>r.set({from:me,to:pokeTo,text:t,at:new Date().toISOString(),seen:false}));if(r?.pushed){$('poke').close();toast('Nudge sent to '+name(pokeTo)+"'s phone.")}else texted(t)}catch(err){fail(err)}finally{busy=false}};
 /* no alert could be sent, so offer a normal text. No phone numbers are stored */
 function texted(t){const m=t+" (from Brother's Keeper)";$('sentWhy').textContent=name(pokeTo)+" will see it in the app, but his phone didn't get an alert. Text it to reach him now.";$('smsText').textContent=m;$('smsGo').textContent='Text it to '+name(pokeTo);$('smsGo').href='sms:?&body='+encodeURIComponent(m);$('pokeForm').hidden=true;$('pokeSent').hidden=false;$('sentTitle').focus()}
@@ -239,7 +268,7 @@ async function start(){
  ({db,assets,uid}=await window.keeper.ready);
  const sub=(q,map,key,min)=>q.onSnapshot(n=>{const seen=new Set(n.docs.map(x=>x.id));for(const[k,v]of map)if(!seen.has(k)&&(!min||v.date>=min))map.delete(k);n.docs.forEach(x=>map.set(x.id,x.data()));loaded[key]=1;if(loaded.people&&loaded.posts&&loaded.checks){$('msg').hidden=true;draw()}});
  sub(db.collection('posts').where('date','>=',floor),posts,'posts',floor);
- for(const[k,m]of Object.entries({people,days,nudges,stakes,weights,goals,cheats,plans,checks,notes}))sub(db.collection(k),m,k);
+ for(const[k,m]of Object.entries({people,days,nudges,weights,goals,cheats,plans,checks,notes,food,diet,profile,paid}))sub(db.collection(k),m,k);
  $('testBar').hidden=!TEST;
  if(!goalsOf(me).length&&!store.get('bk-habits')){store.set('bk-habits','asked');openGoals()}else maybeAsk();
 }

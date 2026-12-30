@@ -67,7 +67,7 @@ document.addEventListener("visibilitychange", check);
 addEventListener("online", check);
 
 let done;
-window.keeper = { ready: new Promise(r => done = r) };
+window.keeper = { api, ready: new Promise(r => done = r) };
 const enter = async () => { await load(); $("login").hidden = true; done({ db, assets, uid: me }); syncAlerts(); };
 
 /* ---------- logging in ---------- */
@@ -149,7 +149,7 @@ async function turnOff() {
 function bars() {
   if (!me) return;
   $("alertBar").hidden = on || !can || Notification.permission !== "default";
-  $("alertState").textContent = on ? "On. You get nudges, a heads up when someone falls off, and an 8pm reminder if something isn't logged."
+  $("alertState").textContent = on ? "On. You get nudges, a heads up when someone has a bad day, and an 8pm reminder if something isn't logged."
     : !can ? (iphone && !installed() ? "Add the app to your home screen and open it from there to get alerts." : "This browser can't get alerts.")
     : Notification.permission === "denied" ? "Blocked. Turn them on in your phone's Settings, under Notifications." : "Off.";
   $("alertSwitch").textContent = on ? "Turn off alerts" : "Turn on alerts"; $("alertSwitch").className = on ? "" : "go"; $("alertSwitch").hidden = !can;
