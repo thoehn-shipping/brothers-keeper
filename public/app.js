@@ -11,7 +11,7 @@ const KIND={meal:'Meal',workout:'Workout'},SLOTS=['breakfast','lunch','dinner'],
 let db,assets,uid=null,me=null,view='today',photo=null,pokeTo=null,floor=iso(-WINDOW),busy=false;
 const people=new Map,posts=new Map,days=new Map,nudges=new Map,loaded={};
 const weights=new Map,goals=new Map,cheats=new Map,plans=new Map,checks=new Map,TYPE={crossfit:'CrossFit',cardio:'Run or cardio',recovery:'Recovery day',other:'Other'};
-const notes=new Map,food=new Map,diet=new Map,profile=new Map,paid=new Map;let wWho=null,woOn=null;
+const notes=new Map,food=new Map,diet=new Map,profile=new Map,aims=new Map,paid=new Map;let wWho=null,woOn=null;
 
 /* saving */
 const chain={};
@@ -49,7 +49,8 @@ const practice=()=>!TEST&&iso()<START,counts=(p,d)=>practice()||d>=joined(p);
 const pending=p=>counts(p,iso(-1))&&!answered(p,iso(-1))?[iso(-1)]:[];
 const runTo=(p,d,all)=>{let n=0;while(n<3000){const x=iso(-n,parse(d));if(!kept(p,x)||!all&&!counts(p,x))break;n++}return n};
 const streak=p=>runTo(p,iso(answered(p,iso(-1))?-1:-2));
-function best(p){let b=0,n=0,last='';for(const d of[...checks.values()].filter(x=>x.pid===p&&kept(p,x.date)&&counts(p,x.date)).map(x=>x.date).sort()){n=last&&iso(1,parse(last))===d?n+1:1;last=d;b=Math.max(b,n)}return b}
+/* streaks start over each month. The all-time one keeps going */
+const monthStreak=p=>Math.min(streak(p),[...checks.values()].filter(x=>x.pid===p&&String(x.date).startsWith(iso().slice(0,7))&&kept(p,x.date)&&counts(p,x.date)).length);
 const offDays=p=>[...cheats.values()].filter(x=>x.pid===p&&String(x.date).startsWith(iso().slice(0,7))).length;
 function syncDay(d){const s=status(me,d),x={pid:me,date:d,got:s.got,of:s.of,full:s.full};days.set(me+'_'+d,x);return save('days/'+me+'_'+d,r=>r.set(x))}
 
@@ -73,10 +74,11 @@ function snackBox(p,mine){const n=[...posts.values()].filter(x=>x.pid===p&&x.kin
  return`<${T} class="snk${left<0?' over':''}" ${mine?`data-new="snack" aria-label="Add a snack. ${n} of ${SNACKS} today"`:''}><span>Snacks<small>${!n?'None today':left>0?left+' left today':left===0?'At the limit':-left+' over the limit'}</small></span><span class="big">${n}<small>/${SNACKS}</small></span>${mine?'<span class="plus" aria-hidden="true">+</span>':''}</${T}>`}
 function goalList(p,mine){const g=goalsOf(p);return g.length?`<details class="goals" data-hab="${esc(p)}" ${shownH.has(p)?'open':''}><summary>Habits <span>${g.length}</span></summary><ol>${g.map(t=>`<li>${habit(t)}</li>`).join('')}</ol>${mine?'<button data-goals>Edit habits</button>':''}</details>`:mine?'<button class="addh" data-goals>Add habits</button>':''}
 /* stays at the top of every screen */
-function lead(){const r=live().map(([p])=>({p,n:streak(p)})).sort((a,b)=>b.n-a.n);
- return r.map(x=>{const pl=1+r.filter(y=>y.n>x.n).length;return`<button class="${col(x.p)}${x.n&&pl===1?' top':''}" data-jump="${esc(x.p)}" aria-label="${esc(name(x.p))}: ${x.n} day streak${x.n?', place '+pl:''}"><b>${esc(name(x.p))}</b><span class="big">${x.n}</span></button>`}).join('')}
+function aimBox(p,mine){const t=aims.get(p)?.text;return t?`<${mine?'button data-aim aria-label="Edit my goal"':'div'} class="aim"><span>Goal</span><b>${esc(t)}</b></${mine?'button':'div'}>`:mine?'<button class="aim ask" data-aim><span>Goal</span><b>Are you working towards anything?</b></button>':''}
+function lead(){const r=live().map(([p])=>({p,n:monthStreak(p)})).sort((a,b)=>b.n-a.n);
+ return r.map(x=>{const pl=1+r.filter(y=>y.n>x.n).length;return`<button class="${col(x.p)}${x.n&&pl===1?' top':''}" data-jump="${esc(x.p)}" aria-label="${esc(name(x.p))}: ${x.n} day streak this month${x.n?', place '+pl:''}"><b>${esc(name(x.p))}</b><span class="big">${x.n}</span></button>`}).join('')}
 function startNote(){return practice()?`Practice until ${esc(nice(START))}. Then everyone starts at 0.`:iso()===START?'Day one is today. Everyone starts at 0.':''}
-function tiles(p,n){const b=best(p);return`<div class="tiles"><div class="ok"><span>Streak${b>n?`<small>Best: ${b}</small>`:''}</span><span class="big">${n}<small> ${n===1?'day':'days'}</small></span></div><div class="bad"><span>Bad Days<small>This month</small></span><span class="big">${offDays(p)}</span></div></div>`}
+function tiles(p,n){const m=monthStreak(p);return`<div class="tiles"><div class="ok"><span>Streak<small>This month</small></span><span class="big">${m}<small> ${m===1?'day':'days'}</small></span>${n>m?`<span class="all">All time: <b>${n} ${n===1?'day':'days'}</b></span>`:''}</div><div class="bad"><span>Bad Days<small>This month</small></span><span class="big">${offDays(p)}</span></div></div>`}
 function offLine(p,d){return miss(p,d)?'<p class="cl"><b>Bad day.</b></p>':kept(p,d)?'<p class="cl kl"><b>Habits kept.</b></p>':''}
 function moves(){const m=monday(),t=iso();return live().sort((a,b)=>(b[0]===me)-(a[0]===me)).map(([p])=>{const mine=p===me,w=[...posts].filter(([,x])=>x.pid===p&&x.kind==='workout'&&ok(x)),pl=plans.get(p),now=w.filter(([,x])=>x.date===t);
  const rows=['crossfit','cardio','recovery'].map(k=>{const n=new Set(w.filter(([,x])=>x.type===k&&x.date>=m&&x.date<=t).map(([,x])=>x.date)).size,g=Math.min(7,Math.max(0,Math.round(+pl?.[k]||0)));return g||n?`<div class="tl"><span>${TYPE[k]}</span><span class="bar">${[...Array(Math.max(g,n))].map((_,i)=>`<i class="${i<n?'y':''}"></i>`).join('')}</span><span class="big">${n}${g?'/'+g:''}</span></div>`:''}).join('');
@@ -84,7 +86,7 @@ function moves(){const m=monday(),t=iso();return live().sort((a,b)=>(b[0]===me)-
 function side(p){const s=status(p,iso()),mine=p===me,n=streak(p);
  if(people.get(p).open&&!mine)return`<article class="side wait ${col(p)}"><h2>${esc(name(p))}</h2><p>Not joined yet. Send him the link and the family code.</p></article>`;
  const todo=mine&&(pending(p).length||!weights.has(p+'_'+iso()));
- return`<article class="side ${col(p)}" id="c-${esc(p)}"><header class="nm"><h2>${esc(name(p))}</h2>${mine&&!todo?'<button class="edit" data-checkin>Edit check-in</button>':''}</header>${todo?`<button class="ci" data-checkin>${pending(p).length?'Check in: how was yesterday?':'Check in'}</button>`:''}${tiles(p,n)}${weightBox(p,mine)}<div class="two">${count('workout','Workout',s.workout,1,mine,s)}${count('meal','Meals',s.meal,3,mine,s)}</div>${mine?'<div class="duo"><button data-new="workout">Add workout</button><button data-new="meal">Add meal</button></div>':''}${snackBox(p,mine)}${foodLine(p)}${goalList(p,mine)}<div class="end">${mine?'':`<button data-poke="${esc(p)}">Nudge ${esc(name(p))}</button>`}</div></article>`}
+ return`<article class="side ${col(p)}" id="c-${esc(p)}"><header class="nm"><h2>${esc(name(p))}</h2>${mine&&!todo?'<button class="edit" data-checkin>Edit check-in</button>':''}</header>${todo?`<button class="ci" data-checkin>${pending(p).length?'Check in: how was yesterday?':'Check in'}</button>`:''}${tiles(p,n)}${weightBox(p,mine)}<div class="two">${count('workout','Workout',s.workout,1,mine,s)}${count('meal','Meals',s.meal,3,mine,s)}</div>${mine?'<div class="duo"><button data-new="workout">Add workout</button><button data-new="meal">Add meal</button></div>':''}${snackBox(p,mine)}${foodLine(p)}${goalList(p,mine)}${aimBox(p,mine)}<div class="end">${mine?'':`<button data-poke="${esc(p)}">Nudge ${esc(name(p))}</button>`}</div></article>`}
 const monday=(n=0)=>iso(n*7-(new Date().getDay()+6)%7);
 const names=a=>a.length<2?a[0]||'':a.slice(0,-1).join(', ')+' and '+a.at(-1);
 /* the monthly bet: shortest best streak of the month pays everyone else. Ties go to whoever had fewer bad days */
@@ -166,7 +168,7 @@ $('allFeed').addEventListener('click',e=>{const s=e.target.closest('[data-shot]'
 
 /* what each person hides. Calories start out private, the rest start out open. The server does the hiding */
 const priv=(p,k)=>{const v=profile.get(p)?.priv?.[k];return k==='food'?v!==false:v===true};
-document.addEventListener('change',async e=>{const k=e.target.dataset?.priv;if(!k)return;const old=profile.get(me),x={pid:me,priv:Object.fromEntries(['weight','habits','plan','food'].map(n=>[n,n===k?e.target.checked:priv(me,n)]))};profile.set(me,x);try{await save('profile/'+me,r=>r.set(x));draw();toast(e.target.checked?'Hidden. Only you see it now.':'Everyone on the board can see it now.')}catch(err){old?profile.set(me,old):profile.delete(me);e.target.checked=!e.target.checked;fail(err)}});
+document.addEventListener('change',async e=>{const k=e.target.dataset?.priv;if(!k)return;const old=profile.get(me),x={pid:me,priv:Object.fromEntries(['weight','habits','goal','plan','food'].map(n=>[n,n===k?e.target.checked:priv(me,n)]))};profile.set(me,x);try{await save('profile/'+me,r=>r.set(x));draw();toast(e.target.checked?'Hidden. Only you see it now.':'Everyone on the board can see it now.')}catch(err){old?profile.set(me,old):profile.delete(me);e.target.checked=!e.target.checked;fail(err)}});
 
 /* calories and protein: optional, and only a best guess */
 const tracking=()=>!!diet.get(me)?.on;
@@ -221,10 +223,13 @@ async function answer(yes){if(busy)return;busy=true;const d=yday(),k=me+'_'+d,x=
 $('post').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCheck()}});
 $('goalsBox').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCheck()}else maybeAsk()});
 /* pops up by itself when there's something to answer, and in the morning when there's no weight yet */
-function maybeAsk(){if(!me||document.hidden||document.querySelector('dialog[open]')||Date.now()-askedAt<18e5)return;if(pending(me).length||new Date().getHours()<12&&!weights.has(me+'_'+iso()))openCheck()}
+function maybeAsk(){if(!me||document.hidden||document.querySelector('dialog[open]'))return;if(!aims.has(me)&&!store.get('bk-aim')){store.set('bk-aim','asked');return openAim()}if(Date.now()-askedAt<18e5)return;if(pending(me).length||new Date().getHours()<12&&!weights.has(me+'_'+iso()))openCheck()}
 $('gear').addEventListener('click',()=>{$('dietBtn').textContent=tracking()?'Edit my goals or turn it off':'Turn on food tracking';for(const b of document.querySelectorAll('[data-priv]'))b.checked=priv(me,b.dataset.priv);const l=[...notes.values()].filter(x=>x.text).sort((a,b)=>b.date.localeCompare(a.date));put($('noteList'),l.map(x=>`<p class="mynote"><b>${esc(nice(x.date))}</b><br>${esc(x.text)}</p>`).join('')||'<p>No notes yet. You can add one at your morning check-in.</p>')});
 function openGoals(){const g=goalsOf(me);for(const i of[0,1,2,3,4])$('goal'+i).value=g[i]||'';$('goalsBox').showModal()}
 $('goalsForm').onsubmit=async e=>{e.preventDefault();const x={pid:me,items:[0,1,2,3,4].map(i=>$('goal'+i).value.trim()).filter(Boolean),at:new Date().toISOString()};try{await save('goals/'+me,r=>r.set(x));goals.set(me,x);$('goalsBox').close();draw();toast('Habits saved.')}catch(err){fail(err)}};
+function openAim(){$('aimIn').value=aims.get(me)?.text||'';$('aimDlg').showModal()}
+$('aimForm').onsubmit=async e=>{e.preventDefault();const t=$('aimIn').value.trim();try{const x={pid:me,text:t,at:new Date().toISOString()};await save('aims/'+me,r=>t?r.set(x):r.delete());t?aims.set(me,x):aims.delete(me);draw();$('aimDlg').close();toast(t?'Goal saved. Go get it.':'Goal cleared.')}catch(err){fail(err)}};
+$('aimDlg').addEventListener('close',()=>maybeAsk());
 function openPlan(){for(const k of['crossfit','cardio','recovery'])$('pl-'+k).value=plans.get(me)?.[k]??0;$('plan').showModal()}
 $('planForm').onsubmit=async e=>{e.preventDefault();const x={pid:me,at:new Date().toISOString()};for(const k of['crossfit','cardio','recovery'])x[k]=Math.min(7,Math.max(0,Math.round(+$('pl-'+k).value||0)));try{await save('plans/'+me,r=>r.set(x));plans.set(me,x);$('plan').close();draw();toast('Plan saved.')}catch(err){fail(err)}};
 function openWo(k){const x=posts.get(k);if(!x)return;woOn=k;$('woType').value=Object.hasOwn(TYPE,x.type||'')?x.type:'';$('woText').value=x.caption||'';$('wo').showModal()}
@@ -241,6 +246,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.answer)return answer(d.answer==='yes');
  if(d.late){try{if(!await saveNotes())return}catch(err){return fail(err)}$('check').close();compose(d.late,-1);backToCheck=true;return}
  if('goals'in d){const c=$('check').open;if(c){try{if(!await saveNotes())return}catch(err){return fail(err)}$('check').close()}openGoals();backToCheck=c;return}
+ if('aim'in d)return openAim();
  if('plan'in d)return openPlan();
  if(d.wo)return openWo(d.wo);
  if(d.go){view=d.go;history.replaceState(null,'','#'+view);scrollTo(0,0);return draw()}
@@ -275,7 +281,7 @@ async function start(){
  ({db,assets,uid}=await window.keeper.ready);
  const sub=(q,map,key,min)=>q.onSnapshot(n=>{const seen=new Set(n.docs.map(x=>x.id));for(const[k,v]of map)if(!seen.has(k)&&(!min||v.date>=min))map.delete(k);n.docs.forEach(x=>map.set(x.id,x.data()));loaded[key]=1;if(loaded.people&&loaded.posts&&loaded.checks){$('msg').hidden=true;draw()}});
  sub(db.collection('posts').where('date','>=',floor),posts,'posts',floor);
- for(const[k,m]of Object.entries({people,days,nudges,weights,goals,cheats,plans,checks,notes,food,diet,profile,paid}))sub(db.collection(k),m,k);
+ for(const[k,m]of Object.entries({people,days,nudges,weights,goals,cheats,plans,checks,notes,food,diet,profile,paid,aims}))sub(db.collection(k),m,k);
  $('testBar').hidden=!TEST;
  if(!goalsOf(me).length&&!store.get('bk-habits')){store.set('bk-habits','asked');openGoals()}else maybeAsk();
 }
