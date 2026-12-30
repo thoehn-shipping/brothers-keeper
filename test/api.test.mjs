@@ -1,0 +1,77 @@
+import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs/promises"; import os from "node:os"; import path from "node:path";
+import { createECDH, randomBytes } from "node:crypto";
+import { getStore } from "@netlify/blobs"; import { BlobsServer } from "@netlify/blobs/server"; import webpush from "web-push";
+import { handle } from "../lib/server.mjs";
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bk-")), srv = new BlobsServer({ directory: dir, token: "t" }), { port } = await srv.start(), u = "http://localhost:" + port;
+// the local stand-in checks and writes in two steps; the real one does it in one. One write at a time makes it act like the real one
+let line = Promise.resolve(); const oneAtATime = (a, o) => o?.method?.toUpperCase() === "PUT" ? (line = line.catch(() => {}).then(() => fetch(a, o))) : fetch(a, o);
+const store = getStore({ fetch: oneAtATime, name: "k", siteID: "s", token: "t", edgeURL: u, uncachedEdgeURL: u, consistency: "strong" });
+test.after(() => srv.stop());
+const T = "my972cq2lijv5j", K = "my8zhvn35bnoyg", D = "my97dad0k1q2w3";
+let ip = "1";
+async function call(method, p, body, cookie = "", raw) {
+  const r = await handle(new Request("https://x.test/api" + p, { method, headers: { "x-bk": "1", cookie }, body: raw || (body && JSON.stringify(body)) }), { store, ip, code: "our-family" });
+  const type = r.headers.get("content-type"); return { s: r.status, b: type === "application/json" ? await r.json() : null, c: (r.headers.get("set-cookie") || "").split(";")[0] };
+}
+const login = (id, pin) => call("POST", "/login", { code: "Our-Family ", id, pin });
+const save = (c, op, col, id, data, at) => call("POST", "/save", { op, col, id, data, at }, c);
+let tim, kev;
+test("login", async () => {
+  assert.equal((await call("GET", "/state")).s, 401);
+  assert.equal((await call("POST", "/names", { code: "nope" })).s, 401);
+  assert.equal((await call("POST", "/names", { code: "our-family" })).b.people.length, 4);
+  tim = (await login(T, "1234")).c; kev = (await login(K, "9999")).c;
+  assert.equal((await login(T, "0000")).s, 401);
+  const s = (await call("GET", "/state", null, tim)).b;
+  assert.equal(s.me, T); assert.equal(s.admin, true); assert.equal(s.lists.people[D].open, true); assert.equal(JSON.stringify(s).includes("pin"), false);
+  assert.equal((await call("GET", "/state", null, tim.slice(0, -2) + "xx")).s, 401);
+  assert.equal((await call("GET", "/state", null, tim.replace(T, K))).s, 401);
+});
+test("only your own things", async () => {
+  const w = { pid: T, date: "2026-12-30", lb: 190 };
+  assert.equal((await save(tim, "set", "weights", T + "_2026-12-30", w)).s, 200);
+  assert.equal((await save(kev, "set", "weights", T + "_2026-12-30", { ...w, lb: 1 })).s, 403);
+  assert.equal((await save(kev, "delete", "weights", T + "_2026-12-30")).s, 403);
+  assert.equal((await save(kev, "set", "goals", T, { pid: T, items: [] })).s, 403);
+  assert.equal((await save(tim, "set", "secrets", "x", {})).s, 400);
+  const post = { pid: T, date: "2026-12-30", kind: "workout", caption: "3 mile run", at: "x", props: { [K]: true } };
+  assert.equal((await save(tim, "set", "posts", "post0001", post)).s, 200);
+  const at = { pid: T, date: "2026-12-30" };
+  assert.equal((await save(kev, "update", "posts", "post0001", { caption: "lol" }, at)).s, 403);
+  assert.equal((await save(kev, "update", "posts", "post0001", { props: { [T]: true } }, at)).s, 403);
+  assert.equal((await save(kev, "update", "posts", "post0001", { props: { [K]: true } }, at)).s, 200);
+  assert.equal((await save(tim, "update", "posts", "post0001", { caption: "4 mile run" }, at)).s, 200);
+  const l = (await call("GET", "/state", null, kev)).b.lists;
+  assert.deepEqual(l.posts.post0001.props, { [K]: true }); assert.equal(l.posts.post0001.caption, "4 mile run"); assert.equal(l.weights[T + "_2026-12-30"].lb, 190);
+  assert.equal((await call("POST", "/resetpin", { id: T }, kev)).s, 403);
+});
+test("nudge sends a real, encrypted alert at once", async () => {
+  const e = createECDH("prime256v1"); e.generateKeys(); const sub = { endpoint: "https://web.push.apple.com/abc", keys: { p256dh: e.getPublicKey("base64url"), auth: randomBytes(16).toString("base64url") } };
+  assert.equal((await call("POST", "/alerts", { sub: { ...sub, endpoint: "https://evil.test/x" } }, tim)).s, 400);
+  assert.equal((await call("POST", "/alerts", { sub: { ...sub, endpoint: "https://evilpush.apple.com/x" } }, tim)).s, 400);
+  assert.equal((await call("POST", "/alerts", { sub }, tim)).s, 200);
+  const real = webpush.sendNotification, sent = []; webpush.sendNotification = async (s, body, o) => { const d = webpush.generateRequestDetails(s, body, o); sent.push([s.endpoint, JSON.parse(body), d.headers]); return {}; };
+  const n = { from: K, to: T, text: "Show me dinner", at: "2026-12-30T12:00:00Z", seen: false };
+  const r = await save(kev, "set", "nudges", T + "_" + K, n);
+  assert.equal(r.b.pushed, 1); assert.equal(sent[0][1].title, "Kevin nudged you"); assert.equal(sent[0][1].body, "Show me dinner"); assert.match(sent[0][2].Authorization, /^vapid|^WebPush/);
+  assert.equal((await save(kev, "set", "nudges", T + "_" + D, { ...n, from: D })).s, 403);
+  assert.equal((await save(tim, "set", "nudges", K + "_" + T, { ...n, from: T, to: K })).b.pushed, 0);
+  await save(tim, "set", "nudges", T + "_" + K, { ...n, text: "changed", seen: true });
+  const mine = (await call("GET", "/state", null, tim)).b.lists.nudges[T + "_" + K]; assert.equal(mine.seen, true); assert.equal(mine.text, "Show me dinner");
+  webpush.sendNotification = async () => { throw Object.assign(new Error("gone"), { statusCode: 410 }); };
+  assert.equal((await save(kev, "set", "nudges", T + "_" + K, n)).b.pushed, 0);
+  assert.equal((await call("GET", "/state", null, kev)).b.lists.people[T].alerts, false); webpush.sendNotification = real;
+});
+test("saves at the same moment don't lose anything", async () => {
+  const r = await Promise.all(Array.from({ length: 6 }, (_, i) => save(tim, "set", "posts", "same000" + i, { pid: T, date: "2026-12-30", kind: "snack", caption: "s" + i })));
+  assert.ok(r.every(x => x.s === 200)); const p = (await call("GET", "/state", null, tim)).b.lists.posts;
+  assert.equal(Object.keys(p).filter(k => k.startsWith("same")).length, 6);
+});
+test("photos, import, pin reset, too many tries", async () => {
+  const id = (await call("POST", "/photo", null, tim, new Uint8Array([0xff, 0xd8, 0xff, 1]))).b.id;
+  assert.equal((await call("GET", "/photo/" + id)).s, 401); assert.equal((await call("GET", "/photo/" + id, null, kev)).s, 200); assert.equal((await call("DELETE", "/photo/" + id, null, kev)).s, 403);
+  assert.equal((await call("POST", "/photo", null, tim, new TextEncoder().encode("<html>"))).s, 400);
+  assert.equal((await call("POST", "/import", { docs: [{ col: "goals", id: K, data: { pid: K, items: ["Sleep: 10"] } }] }, tim)).b.added, 1);
+  assert.equal((await call("POST", "/resetpin", { id: K }, tim)).s, 200); assert.equal((await call("GET", "/state", null, kev)).s, 401);
+  ip = "9"; let last; for (let i = 0; i < 11; i++) last = await call("POST", "/names", { code: "guess" + i }); assert.equal(last.s, 429);
+});
