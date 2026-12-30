@@ -167,9 +167,9 @@ $('allFeed').addEventListener('click',e=>{const s=e.target.closest('[data-shot]'
 const tracking=()=>!!diet.get(me)?.on;
 const eats=d=>[...posts].filter(([,x])=>x.pid===me&&x.date===d&&x.kind!=='workout').sort((a,b)=>String(a[1].at).localeCompare(String(b[1].at)));
 function totals(d){const f=food.get(me+'_'+d)?.items||{},t={cal:0,pro:0};for(const[k]of eats(d))if(f[k]){t.cal+=+f[k].cal||0;t.pro+=+f[k].pro||0}return t}
-function dietBar(){if(!tracking())return'<button class="dbar off" data-diet>Track my calories and protein (private)</button>';const g=diet.get(me),t=totals(iso()),n=x=>Math.round(x).toLocaleString();
- const row=(l,v,goal,u)=>`<span><span class="dl">${l}<b>${n(v)}${goal?' / '+n(goal):''}${u}</b></span>${goal?`<span class="dm"><i style="width:${Math.min(100,v/goal*100)}%"></i></span>`:''}</span>`;
- return`<button class="dbar" data-diet aria-label="Your calories and protein today. Private">${row('Calories',t.cal,g.cal,'')}${row('Protein',t.pro,g.pro,'g')}<small>Only you see this</small></button>`}
+function dietBar(){if(!tracking())return'';const g=diet.get(me),t=totals(iso()),n=x=>Math.round(x).toLocaleString(),f=food.get(me+'_'+iso())?.items||{},l=eats(iso());
+ const row=(label,v,goal,u)=>`<div><span class="dl">${label}</span><b><span class="big">${n(v)}</span>${u}</b>${goal?`<span class="dm"><i style="width:${Math.min(100,v/goal*100)}%"></i></span><small>${v<=goal?n(goal-v)+u+' left':n(v-goal)+u+' over'} of ${n(goal)}${u}</small>`:''}</div>`;
+ return`<section class="fcard" aria-label="Your food today. Private"><header><h3>Food today</h3><small>Only you see this</small><button data-diet>Edit</button></header><div class="two">${row('Calories',t.cal,g.cal,'')}${row('Protein',t.pro,g.pro,'g')}</div>${l.length?`<ul>${l.map(([k,x])=>`<li><span><b>${esc(what(x))}</b>${x.caption?' '+esc(x.caption.length>60?x.caption.slice(0,60)+'…':x.caption):''}</span><span>${f[k]?`${n(+f[k].cal||0)} cal, ${n(+f[k].pro||0)}g`:'No numbers yet'}</span></li>`).join('')}</ul>`:'<p class="dim">Nothing logged yet today.</p>'}</section>`}
 const setFood=(d,fn)=>save('food/'+me+'_'+d,async r=>{const items={...food.get(me+'_'+d)?.items};fn(items);const x={pid:me,date:d,items,at:new Date().toISOString()};await r.set(x);food.set(me+'_'+d,x)});
 async function guess(k,x){if(!tracking()||x.kind==='workout')return;try{const g=await window.keeper.api('/estimate',{method:'POST',body:{what:what(x),text:x.caption||'',photo:x.photo||''}});await setFood(x.date,i=>i[k]={cal:g.cal,pro:g.pro});draw();if($('dietDlg').open)drawFood();toast(`About ${g.cal} calories, ${g.pro}g protein. Only you see this.`)}catch(e){toast(e?.say||"Couldn't guess that one. Tap your totals to type it in.")}}
 function drawFood(){const f=food.get(me+'_'+iso())?.items||{},l=eats(iso());put($('foodRows'),tracking()?l.map(([k,x])=>`<div class="frow"><p><b>${esc(what(x))}</b>${x.caption?' '+esc(x.caption.slice(0,80)):''}</p><label>Calories<input data-f="${esc(k)}" data-n="cal" type="number" inputmode="numeric" min="0" max="5000" value="${f[k]?+f[k].cal:''}"></label><label>Protein<input data-f="${esc(k)}" data-n="pro" type="number" inputmode="numeric" min="0" max="400" value="${f[k]?+f[k].pro:''}"></label>${f[k]?'':`<button type="button" data-guess="${esc(k)}">Guess for me</button>`}</div>`).join('')||'<p class="dim">Meals and snacks you log today will show up here.</p>':'')}
@@ -179,8 +179,8 @@ $('dietForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const cal=Mat
  if(cal&&cal<1200)return toast("That's too low to set here. Talk to a doctor or dietitian before going under 1,200.");if(cal>6000||pro>400||pro<0)return toast('Check those numbers.');busy=true;
  try{const x={pid:me,cal,pro,on:true,at:new Date().toISOString()};await save('diet/'+me,r=>r.set(x));diet.set(me,x);const inputs=[...document.querySelectorAll('[data-f]')];
   if(inputs.length)await setFood(iso(),i=>{for(const n of inputs){const k=n.dataset.f;if(n.value==='')continue;i[k]={cal:0,pro:0,...i[k],[n.dataset.n]:Math.min(n.dataset.n==='cal'?5000:400,Math.max(0,Math.round(+n.value||0)))}}});
-  $('dietDlg').close();draw();toast('Saved. Only you see this.')}catch(err){fail(err)}finally{busy=false}};
-$('dietOff').onclick=async()=>{try{const x={...diet.get(me),on:false};await save('diet/'+me,r=>r.set(x));diet.set(me,x);$('dietDlg').close();draw();toast('Tracking is off.')}catch(err){fail(err)}};
+  $('dietDlg').close();draw();toast('Saved. Your food card is on the Today screen.')}catch(err){fail(err)}finally{busy=false}};
+$('dietOff').onclick=async()=>{try{const x={...diet.get(me),on:false};await save('diet/'+me,r=>r.set(x));diet.set(me,x);$('dietDlg').close();draw();toast('Food tracking is off.')}catch(err){fail(err)}};
 $('venmoForm').onsubmit=async e=>{e.preventDefault();const u=$('venmoIn').value.trim().replace(/^@/,'');if(u&&!/^[\w-]{3,40}$/.test(u))return toast("That doesn't look like a Venmo username.");try{const x={pid:me,venmo:u};await save('profile/'+me,r=>r.set(x));profile.set(me,x);draw();toast('Saved.')}catch(err){fail(err)}};
 
 /* weight chart */
@@ -218,7 +218,7 @@ $('post').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCh
 $('goalsBox').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCheck()}else maybeAsk()});
 /* pops up by itself when there's something to answer, and in the morning when there's no weight yet */
 function maybeAsk(){if(!me||document.hidden||document.querySelector('dialog[open]')||Date.now()-askedAt<18e5)return;if(pending(me).length||new Date().getHours()<12&&!weights.has(me+'_'+iso()))openCheck()}
-$('gear').addEventListener('click',()=>{$('venmoIn').value=profile.get(me)?.venmo||'';const l=[...notes.values()].filter(x=>x.text).sort((a,b)=>b.date.localeCompare(a.date));put($('noteList'),l.map(x=>`<p class="mynote"><b>${esc(nice(x.date))}</b><br>${esc(x.text)}</p>`).join('')||'<p>No notes yet. You can add one at your morning check-in.</p>')});
+$('gear').addEventListener('click',()=>{$('dietBtn').textContent=tracking()?'Edit my goals or turn it off':'Turn on food tracking';$('venmoIn').value=profile.get(me)?.venmo||'';const l=[...notes.values()].filter(x=>x.text).sort((a,b)=>b.date.localeCompare(a.date));put($('noteList'),l.map(x=>`<p class="mynote"><b>${esc(nice(x.date))}</b><br>${esc(x.text)}</p>`).join('')||'<p>No notes yet. You can add one at your morning check-in.</p>')});
 function openGoals(){const g=goalsOf(me);for(const i of[0,1,2,3,4])$('goal'+i).value=g[i]||'';$('goalsBox').showModal()}
 $('goalsForm').onsubmit=async e=>{e.preventDefault();const x={pid:me,items:[0,1,2,3,4].map(i=>$('goal'+i).value.trim()).filter(Boolean),at:new Date().toISOString()};try{await save('goals/'+me,r=>r.set(x));goals.set(me,x);$('goalsBox').close();draw();toast('Habits saved.')}catch(err){fail(err)}};
 function openPlan(){for(const k of['crossfit','cardio','recovery'])$('pl-'+k).value=plans.get(me)?.[k]??0;$('plan').showModal()}
@@ -246,7 +246,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.like)return like(d.like);
  if(d.day){dayOn=d.day;dayWho=d.who;drawDay();$('dayview').showModal();$('dayview').scrollTop=0;return}
  if(d.see){$('dayview').close();view='feed';history.replaceState(null,'','#feed');draw();return document.getElementById('p-'+d.see)?.scrollIntoView()}
- if('diet'in d)return openDiet();
+ if('diet'in d){if($('settings').open)$('settings').close();return openDiet()}
  if(d.guess){const x=posts.get(d.guess);b.disabled=true;b.textContent='Guessing…';return x&&guess(d.guess,x).then(()=>{$('foodRows')._h=null;drawFood()})}
  if(d.paid)return void save('paid/'+me,async r=>{const x={pid:me,months:{...paid.get(me)?.months,[d.paid]:true}};await r.set(x);paid.set(me,x);draw();toast('Marked as paid.')}).catch(fail);
  if(d.line)return void($('pokeText').value=d.line);

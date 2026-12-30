@@ -149,3 +149,8 @@ input,select,textarea{border-radius:14px}.seg span{min-height:46px;border-radius
 @media(max-width:599px){.side{padding:18px;gap:12px}.side h2{font-size:30px}}
 @media(max-width:350px){:root{--edge:14px}}
 #startNote,h2,h3{text-wrap:balance}
+
+/* the private food card */
+#diet:empty{display:none}.fcard{background:var(--soft);border-radius:28px;padding:18px 20px;display:grid;gap:14px;max-width:860px;margin:4px auto 4px}.fcard header{display:flex;align-items:baseline;gap:10px}.fcard h3{font-size:24px}.fcard header small{flex:1;color:var(--dim);font-size:14px}.fcard header button{min-height:44px;margin:-10px -8px -10px 0;background:none;color:var(--dim);font-weight:500;font-size:15px;padding:0 8px}
+.fcard .two{gap:20px}.fcard .big{font-size:36px;margin-right:2px}.fcard .dl{color:var(--dim)}.fcard .two small{display:block;margin-top:5px;font-size:14px;color:var(--dim)}
+.fcard ul{list-style:none;margin:0;padding:0}.fcard li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.35}.fcard li:last-child{padding-bottom:0}.fcard li>span:first-child{overflow-wrap:anywhere}.fcard li b{font-weight:600}.fcard li>span:last-child{color:var(--dim)}

@@ -149,19 +149,19 @@ async function turnOff() {
 function bars() {
   if (!me) return;
   $("alertBar").hidden = on || !can || Notification.permission !== "default";
-  $("alertState").textContent = on ? "On. You get nudges, a heads up when someone has a bad day, and an 8pm reminder if something isn't logged."
+  $("alertState").textContent = on ? "On. You get nudges, a heads up when someone has a bad day, an 8am reminder to weigh in and an 8pm reminder to log your day. The reminders skip you if it's already done."
     : !can ? (iphone && !installed() ? "Add the app to your home screen and open it from there to get alerts." : "This browser can't get alerts.")
     : Notification.permission === "denied" ? "Blocked. Turn them on in your phone's Settings, under Notifications." : "Off.";
   $("alertSwitch").textContent = on ? "Turn off alerts" : "Turn on alerts"; $("alertSwitch").className = on ? "" : "go"; $("alertSwitch").hidden = !can;
   $("alertTest").hidden = !on;
-  $("eveningTest").hidden = !on || !/--|^localhost$/.test(location.hostname);
+  $("morningTest").hidden = $("eveningTest").hidden = !on || !/--|^localhost$/.test(location.hostname);
   $("adminBox").hidden = !admin;
 }
 $("alertOn").onclick = turnOn;
 $("alertSwitch").onclick = () => on ? turnOff().then(() => say("Alerts are off."), e => say(e.say || "Try again.")) : turnOn();
 $("alertTest").onclick = async () => { try { say((await api("/alerts/test", { method: "POST" })).pushed ? "Sent. Check your lock screen." : "It didn't go through. Turn alerts off and on again."); } catch (e) { say(e.say); } };
 
-$("eveningTest").onclick = async () => { try { const o = await api("/alerts/evening", { method: "POST" }); say(o.pushed ? "Sent. Check your lock screen." : "Nothing sent: everything is logged today."); } catch (e) { say(e.say); } };
+for (const when of ["morning", "evening"]) $(when + "Test").onclick = async () => { try { const o = await api("/alerts/" + when, { method: "POST" }); say(o.pushed ? "Sent. Check your lock screen." : "Nothing sent: it's already logged."); } catch (e) { say(e.say); } };
 
 /* ---------- settings ---------- */
 $("gear").onclick = () => {
