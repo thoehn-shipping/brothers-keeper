@@ -1,7 +1,7 @@
 import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs/promises"; import os from "node:os"; import path from "node:path";
 import { createECDH, randomBytes } from "node:crypto";
 import { getStore } from "@netlify/blobs"; import { BlobsServer } from "@netlify/blobs/server"; import webpush from "web-push";
-import { handle } from "../lib/server.mjs";
+import { handle, evening } from "../lib/server.mjs";
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bk-")), srv = new BlobsServer({ directory: dir, token: "t" }), { port } = await srv.start(), u = "http://localhost:" + port;
 // the local stand-in checks and writes in two steps; the real one does it in one. One write at a time makes it act like the real one
 let line = Promise.resolve(); const oneAtATime = (a, o) => o?.method?.toUpperCase() === "PUT" ? (line = line.catch(() => {}).then(() => fetch(a, o))) : fetch(a, o);
@@ -66,6 +66,24 @@ test("saves at the same moment don't lose anything", async () => {
   const r = await Promise.all(Array.from({ length: 6 }, (_, i) => save(tim, "set", "posts", "same000" + i, { pid: T, date: "2026-12-30", kind: "snack", caption: "s" + i })));
   assert.ok(r.every(x => x.s === 200)); const p = (await call("GET", "/state", null, tim)).b.lists.posts;
   assert.equal(Object.keys(p).filter(k => k.startsWith("same")).length, 6);
+});
+test("notes are private and scrambled", async () => {
+  const id = T + "_2026-12-29"; assert.equal((await save(tim, "set", "notes", id, { pid: T, date: "2026-12-29", text: "my secret note" })).s, 200);
+  assert.equal((await save(kev, "set", "notes", id, { pid: K, text: "x" })).s, 403); assert.equal((await save(kev, "delete", "notes", id)).s, 403);
+  assert.equal((await call("GET", "/state", null, tim)).b.lists.notes[id].text, "my secret note");
+  const k = (await call("GET", "/state", null, kev)).b; assert.deepEqual(k.lists.notes, {}); assert.equal(JSON.stringify(k).includes("secret"), false);
+  assert.equal((await store.get("n/" + T + "/2026")).includes("secret"), false);
+});
+test("8pm reminder: only at 8pm where you are, once, and only what's missing", async () => {
+  const e = createECDH("prime256v1"); e.generateKeys(); const keys = { p256dh: e.getPublicKey("base64url"), auth: randomBytes(16).toString("base64url") };
+  await call("POST", "/alerts", { sub: { endpoint: "https://web.push.apple.com/tim", keys }, tz: "America/New_York" }, tim); await call("POST", "/alerts", { sub: { endpoint: "https://web.push.apple.com/kev", keys }, tz: "America/Los_Angeles" }, kev);
+  await save(tim, "set", "posts", "lunch001", { pid: T, date: "2026-12-30", kind: "meal", slot: "lunch", caption: "eggs" });
+  const real = webpush.sendNotification, sent = []; webpush.sendNotification = async (s, b) => { sent.push([s.endpoint.split("/").pop(), JSON.parse(b).body]); };
+  assert.deepEqual(await evening(store, "https://x.test", new Date("2026-12-31T00:00:05Z")), []);
+  assert.deepEqual(await evening(store, "https://x.test", new Date("2026-12-31T01:00:05Z")), [T]); assert.deepEqual(await evening(store, "https://x.test", new Date("2026-12-31T01:30:00Z")), []);
+  assert.deepEqual(sent, [["tim", "Not logged yet: breakfast and dinner."]]);
+  assert.deepEqual(await evening(store, "https://x.test", new Date("2026-12-31T04:00:05Z")), [K]);
+  webpush.sendNotification = real;
 });
 test("photos, import, pin reset, too many tries", async () => {
   const id = (await call("POST", "/photo", null, tim, new Uint8Array([0xff, 0xd8, 0xff, 1]))).b.id;

@@ -7,7 +7,7 @@ const blobs = new BlobsServer({ directory: dir, token: "t" }), { port: bp } = aw
 export const store = getStore({ name: "keeper", siteID: "s", token: "t", edgeURL: u, uncachedEdgeURL: u, consistency: "strong" });
 const types = { html: "text/html", js: "text/javascript", css: "text/css", png: "image/png", webmanifest: "application/manifest+json" };
 export const server = http.createServer(async (q, r) => {
-  const url = "http://localhost:" + port + q.url;
+  const url = "http://" + q.headers.host + q.url;
   if (q.url.startsWith("/api/")) {
     const parts = []; for await (const c of q) parts.push(c);
     const res = await handle(new Request(url, { method: q.method, headers: q.headers, body: ["GET", "HEAD"].includes(q.method) ? undefined : Buffer.concat(parts) }), { store, ip: "local", code: "test-family" });
