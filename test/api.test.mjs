@@ -95,6 +95,7 @@ test("privacy switches are enforced by the server", async () => {
   let k = await see(kev); assert.ok(k.weights[w] && k.goals[T] && k.plans[T]); assert.ok(!k.food[w] && !k.diet[T]);
   await set({ weight: true, habits: true, plan: true, food: true }); k = await see(kev); assert.ok(!k.weights[w] && !k.goals[T] && !k.plans[T] && !k.food[w] && !k.diet[T]);
   const mine = await see(tim); assert.ok(mine.weights[w] && mine.goals[T] && mine.plans[T] && mine.diet[T]);
+  await save(tim, "set", "aims", T, { pid: T, text: "Hyrox" }); assert.equal((await see(kev)).aims[T].text, "Hyrox"); await set({ goal: true }); assert.ok(!(await see(kev)).aims[T] && (await see(tim)).aims[T]);
   await set({ food: false }); k = await see(kev); assert.ok(k.weights[w] && k.food[w].items.a.cal === 777 && k.diet[T].cal === 2400); assert.deepEqual(k.notes, {});
   await set({}); k = await see(kev); assert.ok(!k.food[w]); assert.equal((await save(kev, "set", "profile", T, { pid: K, priv: {} })).s, 403);
 });
