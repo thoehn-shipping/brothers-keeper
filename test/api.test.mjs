@@ -89,6 +89,27 @@ test("likes on check-ins, and no answer by midnight is a bad day", async () => {
   now = new Date("2027-01-03T05:01:00Z"); const s = (await call("GET", "/state", null, tim)).b; assert.deepEqual(Object.keys(s.lists.cheats), [K + "_2027-01-01"]); assert.equal(s.lists.cheats[K + "_2027-01-01"].auto, true);
   assert.deepEqual(s.lists.checks[id].props, { [K]: true }); assert.equal((await call("GET", "/rev", null, tim)).b.rev, s.rev); now = undefined;
 });
+test("privacy switches are enforced by the server", async () => {
+  const see = async c => (await call("GET", "/state", null, c)).b.lists, w = T + "_2026-12-30", set = priv => save(tim, "set", "profile", T, { pid: T, priv });
+  await save(tim, "set", "goals", T, { pid: T, items: ["Diet: x"] }); await save(tim, "set", "plans", T, { pid: T, crossfit: 4 });
+  let k = await see(kev); assert.ok(k.weights[w] && k.goals[T] && k.plans[T]); assert.ok(!k.food[w] && !k.diet[T]);
+  await set({ weight: true, habits: true, plan: true, food: true }); k = await see(kev); assert.ok(!k.weights[w] && !k.goals[T] && !k.plans[T] && !k.food[w] && !k.diet[T]);
+  const mine = await see(tim); assert.ok(mine.weights[w] && mine.goals[T] && mine.plans[T] && mine.diet[T]);
+  await set({ food: false }); k = await see(kev); assert.ok(k.weights[w] && k.food[w].items.a.cal === 777 && k.diet[T].cal === 2400); assert.deepEqual(k.notes, {});
+  await set({}); k = await see(kev); assert.ok(!k.food[w]); assert.equal((await save(kev, "set", "profile", T, { pid: K, priv: {} })).s, 403);
+});
+test("month end: tells the loser and the winner, once, when it's final", async () => {
+  const s2 = getStore({ fetch: oneAtATime, name: "k2", siteID: "s", token: "t", edgeURL: u, uncachedEdgeURL: u, consistency: "strong" }), keep = {}, off = {};
+  await s2.setJSON("people", { [T]: { name: "Tim", at: "2026-12-29T00:00:00Z", pin: "x" }, [K]: { name: "Kevin", at: "2026-12-29T00:00:00Z", pin: "x" }, [D]: { name: "Dad", at: "2027-01-09T00:00:00Z", pin: "x" } });
+  const e = createECDH("prime256v1"); e.generateKeys(); for (const [p, n] of [[T, "tim"], [K, "kev"], [D, "dad"]]) await s2.setJSON("subs/" + p, [{ endpoint: "https://web.push.apple.com/" + n, keys: { p256dh: e.getPublicKey("base64url"), auth: randomBytes(16).toString("base64url") }, tz: "America/New_York" }]);
+  const d = n => "2027-01-" + String(n).padStart(2, "0"); for (let i = 1; i <= 31; i++) { keep[T + "_" + d(i)] = { kept: true }; if (i === 10) off[K + "_" + d(i)] = {}; else if (i < 31) keep[K + "_" + d(i)] = { kept: true }; }
+  const only = (o, p) => Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith(p))); for (const p of [T, K]) await s2.setJSON(`y/${p}/2027`, { checks: only(keep, p), cheats: only(off, p) });
+  const real = webpush.sendNotification; let sent = []; webpush.sendNotification = async (s, b) => { const m = JSON.parse(b); if (m.tag === "bet") sent.push([s.endpoint.split("/").pop(), m.title, m.body]); };
+  await reminders(s2, "https://x.test", new Date("2027-02-01T15:00:00Z")); assert.deepEqual(sent, []); // Kevin still has until midnight
+  await reminders(s2, "https://x.test", new Date("2027-02-02T14:00:00Z")); await reminders(s2, "https://x.test", new Date("2027-02-02T15:00:00Z"));
+  assert.deepEqual(sent, [["tim", "January is over", "Kevin came in last. Look for $10 on Venmo."], ["kev", "January is over", "You came in last. Venmo Tim $10."]]);
+  webpush.sendNotification = real;
+});
 test("8pm reminder: only at 8pm where you are, once, and only what's missing", async () => {
   const e = createECDH("prime256v1"); e.generateKeys(); const keys = { p256dh: e.getPublicKey("base64url"), auth: randomBytes(16).toString("base64url") };
   await call("POST", "/alerts", { sub: { endpoint: "https://web.push.apple.com/tim", keys }, tz: "America/New_York" }, tim); await call("POST", "/alerts", { sub: { endpoint: "https://web.push.apple.com/kev", keys }, tz: "America/Los_Angeles" }, kev);
