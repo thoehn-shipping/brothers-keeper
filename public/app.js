@@ -44,10 +44,12 @@ function status(p,d){
 /* the streak comes from the morning check-in, which answers for the day before.
    No answer by midnight and the server marks it as a bad day */
 const miss=(p,d)=>cheats.has(p+'_'+d),kept=(p,d)=>checks.has(p+'_'+d)&&!miss(p,d),answered=(p,d)=>miss(p,d)||kept(p,d);
-const pending=p=>iso(-1)>=joined(p)&&!answered(p,iso(-1))?[iso(-1)]:[];
-const runTo=(p,d)=>{let n=0;while(n<3000&&kept(p,iso(-n,parse(d))))n++;return n};
+/* before the start day everything is practice. On the start day everyone goes back to 0 */
+const practice=()=>!TEST&&iso()<START,counts=(p,d)=>practice()||d>=joined(p);
+const pending=p=>counts(p,iso(-1))&&!answered(p,iso(-1))?[iso(-1)]:[];
+const runTo=(p,d,all)=>{let n=0;while(n<3000){const x=iso(-n,parse(d));if(!kept(p,x)||!all&&!counts(p,x))break;n++}return n};
 const streak=p=>runTo(p,iso(answered(p,iso(-1))?-1:-2));
-function best(p){let b=0,n=0,last='';for(const d of[...checks.values()].filter(x=>x.pid===p&&kept(p,x.date)).map(x=>x.date).sort()){n=last&&iso(1,parse(last))===d?n+1:1;last=d;b=Math.max(b,n)}return b}
+function best(p){let b=0,n=0,last='';for(const d of[...checks.values()].filter(x=>x.pid===p&&kept(p,x.date)&&counts(p,x.date)).map(x=>x.date).sort()){n=last&&iso(1,parse(last))===d?n+1:1;last=d;b=Math.max(b,n)}return b}
 const offDays=p=>[...cheats.values()].filter(x=>x.pid===p&&String(x.date).startsWith(iso().slice(0,7))).length;
 function syncDay(d){const s=status(me,d),x={pid:me,date:d,got:s.got,of:s.of,full:s.full};days.set(me+'_'+d,x);return save('days/'+me+'_'+d,r=>r.set(x))}
 
@@ -72,7 +74,7 @@ function goalList(p,mine){const g=goalsOf(p);return g.length?`<details class="go
 /* stays at the top of every screen */
 function lead(){const r=live().map(([p])=>({p,n:streak(p)})).sort((a,b)=>b.n-a.n);
  return r.map(x=>{const pl=1+r.filter(y=>y.n>x.n).length;return`<button class="${col(x.p)}${x.n&&pl===1?' top':''}" data-jump="${esc(x.p)}" aria-label="${esc(name(x.p))}: ${x.n} day streak${x.n?', place '+pl:''}"><b>${esc(name(x.p))}</b><span class="big">${x.n}</span></button>`}).join('')}
-function startNote(){const go=Math.round((parse(START)-parse(iso()))/864e5);return go<0?'':go?`Streaks start ${esc(nice(START))}. ${go===1?'1 day':go+' days'} to go. First check-in is the next morning.`:'Day one is today. First check-in is tomorrow morning.'}
+function startNote(){return practice()?`Practice until ${esc(nice(START))}. Then everyone starts at 0.`:iso()===START?'Day one is today. Everyone starts at 0.':''}
 function tiles(p,n){const b=best(p);return`<div class="tiles"><div class="ok"><span>Streak${b>n?`<small>Best: ${b}</small>`:''}</span><span class="big">${n}<small> ${n===1?'day':'days'}</small></span></div><div class="bad"><span>Bad Days<small>This month</small></span><span class="big">${offDays(p)}</span></div></div>`}
 function offLine(p,d){return miss(p,d)?'<p class="cl"><b>Bad day.</b></p>':kept(p,d)?'<p class="cl kl"><b>Habits kept.</b></p>':''}
 function moves(){const m=monday(),t=iso();return live().sort((a,b)=>(b[0]===me)-(a[0]===me)).map(([p])=>{const mine=p===me,w=[...posts].filter(([,x])=>x.pid===p&&x.kind==='workout'&&ok(x)),pl=plans.get(p),now=w.filter(([,x])=>x.date===t);
@@ -81,7 +83,7 @@ function moves(){const m=monday(),t=iso();return live().sort((a,b)=>(b[0]===me)-
 function side(p){const s=status(p,iso()),mine=p===me,n=streak(p);
  if(people.get(p).open&&!mine)return`<article class="side wait ${col(p)}"><h2>${esc(name(p))}</h2><p>Not joined yet. Send him the link and the family code.</p></article>`;
  const todo=mine&&(pending(p).length||!weights.has(p+'_'+iso()));
- return`<article class="side ${col(p)}" id="c-${esc(p)}"><header><h2>${esc(name(p))}</h2></header>${mine?`<button class="ci${todo?'':' done'}" data-checkin>${pending(p).length?'Check in: how was yesterday?':todo?'Check in':'Change my check-in'}</button>`:''}${tiles(p,n)}${weightBox(p,mine)}<div class="two">${count('workout','Workout',s.workout,1,mine,s)}${count('meal','Meals',s.meal,3,mine,s)}</div>${mine?'<div class="duo"><button data-new="workout">Add workout</button><button data-new="meal">Add meal</button></div>':''}${snackBox(p,mine)}${goalList(p,mine)}<div class="end">${mine?'':`<button data-poke="${esc(p)}">Nudge ${esc(name(p))}</button>`}</div></article>`}
+ return`<article class="side ${col(p)}" id="c-${esc(p)}"><header class="nm"><h2>${esc(name(p))}</h2>${mine&&!todo?'<button class="edit" data-checkin>Edit check-in</button>':''}</header>${todo?`<button class="ci" data-checkin>${pending(p).length?'Check in: how was yesterday?':'Check in'}</button>`:''}${tiles(p,n)}${weightBox(p,mine)}<div class="two">${count('workout','Workout',s.workout,1,mine,s)}${count('meal','Meals',s.meal,3,mine,s)}</div>${mine?'<div class="duo"><button data-new="workout">Add workout</button><button data-new="meal">Add meal</button></div>':''}${snackBox(p,mine)}${goalList(p,mine)}<div class="end">${mine?'':`<button data-poke="${esc(p)}">Nudge ${esc(name(p))}</button>`}</div></article>`}
 const monday=(n=0)=>iso(n*7-(new Date().getDay()+6)%7);
 const names=a=>a.length<2?a[0]||'':a.slice(0,-1).join(', ')+' and '+a.at(-1);
 /* the monthly bet: shortest best streak of the month pays everyone else. Ties go to whoever had fewer bad days */
@@ -106,7 +108,7 @@ const sorted=()=>[...posts].filter(x=>people.has(x[1].pid)&&(blob(x[1])||x[1].ca
 const events=()=>[['checks',checks],['cheats',cheats]].flatMap(([c,m])=>[...m].filter(([k,x])=>x.date>=floor&&people.has(x.pid)&&(c==='cheats'||kept(x.pid,x.date))).map(([k,x])=>[c+'/'+k,{...x,good:c==='checks',ev:true}]));
 const feed=()=>[...sorted(),...events()].sort((a,b)=>String(b[1].at).localeCompare(String(a[1].at)));
 const what=x=>{if(x.ev)return'Check-in';if(x.kind==='snack')return'Snack';if(x.kind==='meal'&&SLOTS.includes(x.slot))return cap(x.slot);if(x.kind!=='meal')return Object.hasOwn(TYPE,x.type||'')?'Workout - '+TYPE[x.type]:'Workout';const n=[...posts.values()].filter(y=>y.pid===x.pid&&y.date===x.date&&y.kind==='meal'&&y.photo&&y.at<=x.at).length;return'Meal '+n};
-function card([k,x]){const run=x.good?runTo(x.pid,x.date):0,K=esc(k),t=new Date(x.at),who=Object.entries(x.props||{}).filter(e=>e[1]&&people.has(e[0])).map(e=>name(e[0])),on=!!x.props?.[me],n=esc(name(x.pid));
+function card([k,x]){const run=x.good?runTo(x.pid,x.date,x.date<START):0,K=esc(k),t=new Date(x.at),who=Object.entries(x.props||{}).filter(e=>e[1]&&people.has(e[0])).map(e=>name(e[0])),on=!!x.props?.[me],n=esc(name(x.pid));
  return`<article class="post ${col(x.pid)}" id="p-${K}"><header><span class="dot" aria-hidden="true">${esc(name(x.pid).slice(0,1).toUpperCase())}</span><div class="grow" style="line-height:1.25"><b>${n}</b><br><span class="dim">${what(x)}</span></div>${x.pid===me&&!x.ev?`<button class="text" data-del="${K}">Delete</button>`:''}</header>${x.ev?`<div class="shot txt ${x.good?'good':'badday'}" data-shot="${K}"><div>${x.good?`<span class="big">${run}</span><p>${run===1?'day. A new streak starts.':'days. Streak continued!'}</p>`:`<span class="big">Bad day</span><p>${x.auto?"No check-in, so it counts.":'Fell off. Starting fresh.'}</p>`}</div></div>`:blob(x)?`<div class="shot${x.kind==='workout'?' fit':''}" data-shot="${K}"><img src="${blob(x)}" loading="lazy" draggable="false" alt="${what(x)} from ${n}"></div>`:`<div class="shot txt" data-shot="${K}"><p>${esc(x.caption)}</p></div>`}<div class="acts"><button class="like" data-like="${K}" aria-pressed="${on}" aria-label="Like">💪🏼</button><span>${who.length?'Liked by <b>'+esc(names(who))+'</b>':''}</span></div>${x.caption&&blob(x)?`<p style="padding:2px 20px 0;overflow-wrap:anywhere;white-space:pre-line"><b>${n}</b> ${esc(x.caption)}</p>`:''}<p class="dim" style="padding:2px 20px 0;font-size:14px">${x.ev?'For '+esc(nice(x.date).replace(/^(Y|T)/,c=>c.toLowerCase())).replace(/^tuesday|^thursday/,c=>c[0].toUpperCase()+c.slice(1)):esc(nice(x.date))}${isNaN(t)?'':', '+esc(t.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}</p></article>`}
 const myNudge=()=>{const last=[...posts.values()].reduce((a,x)=>x.pid===me&&x.at>a?x.at:a,'');return[...nudges].map(([k,v])=>({k,...v})).filter(n=>(n.to||n.k)===me&&!n.seen&&(n.cheat||n.at>last)).sort((a,b)=>b.at.localeCompare(a.at))[0]};
 function draw(){
@@ -188,31 +190,32 @@ function drawWeigh(){const p=wWho,l=lbs(p);$('weighTitle').textContent=p===me?'Y
  put($('wChart'),`<div class="stack ${col(p)}"><div class="stats"><div><span class="big">${r1(v.at(-1))}</span>${esc(nice(l.at(-1).date))}</div><div><span class="big">${avg??'–'}</span>7-day average</div><div><span class="big">${r1(Math.min(...v))}</span>Lowest</div></div>${l.length>1?`<div><svg viewBox="0 0 480 170" role="img" aria-label="${esc(change(l))}"><polyline points="${d.map(x=>x.join()).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>${d.slice(-60).map(x=>`<circle cx="${x[0]}" cy="${x[1]}" r="6" fill="var(--c)" stroke="var(--ink)" stroke-width="2"/>`).join('')}</svg><div class="ends dim"><span>${esc(short(l[0].date))}: ${r1(v[0])} lb</span><span>${esc(short(l.at(-1).date))}: ${r1(v.at(-1))} lb</span></div></div><p><b>${esc(change(l))}</b></p>`:'<p class="dim">The trend line starts with the next weigh-in.</p>'}</div>`)}
 function openWeigh(p){wWho=p;drawWeigh();$('weigh').showModal()}
 
-/* the morning check-in: weight and a private note, then yesterday's habits */
-let ckDay=null,backToCheck=false,askedAt=0;
+/* the morning check-in, all on one screen: weight, a private note, then yesterday's habits */
+let backToCheck=false,askedAt=0;
 const yday=()=>iso(-1);
-function ckStep(b){$('ckA').hidden=b;$('ckB').hidden=!b;const h=new Date().getHours();if(!b)$('ckHi').textContent=(h<12?'Good morning, ':h<17?'Good afternoon, ':'Good evening, ')+name(me);else drawCheckB();$('check').scrollTop=0}
-function drawCheckB(){const d=ckDay,g=goalsOf(me),s=status(me,d),y=d===yday(),when=y?'yesterday':nice(d),gone=[!s.workout&&['workout','a workout'],s.meal<3&&['meal','a meal']].filter(Boolean);
- $('ckHi').textContent='How was '+when+'?';
+function drawCheck(){const d=yday(),on=counts(me,d),h=new Date().getHours();$('ckHi').textContent=(h<12?'Good morning, ':h<17?'Good afternoon, ':'Good evening, ')+name(me);$('ckB').hidden=!on;
+ $('ckSave').textContent=on&&!answered(me,d)?'Save weight and notes only':'Save';if(!on)return;
+ const g=goalsOf(me),s=status(me,d),gone=[!s.workout&&['workout','a workout'],s.meal<3&&['meal','a meal']].filter(Boolean);
  put($('ckHabits'),g.length?`<ol class="ckl">${g.map(t=>`<li>${habit(t)}</li>`).join('')}</ol>`:'<p>You haven\'t picked your habits yet.</p><button type="button" data-goals style="margin-top:10px">Pick my habits</button>');
- put($('ckAdd'),y&&gone.length?`<p class="dim">Forgot to log something?</p><div class="row">${gone.map(([k,t])=>`<button type="button" class="grow" data-late="${k}">Add ${t}</button>`).join('')}</div>`:'')}
-function openCheck(b){const p=pending(me);ckDay=p[0]||(yday()>=joined(me)?yday():null);askedAt=Date.now();
- $('ckW').value=weights.get(me+'_'+iso())?.lb||'';$('ckN').value=notes.get(me+'_'+yday())?.text||'';ckStep(!!b&&!!ckDay);$('check').showModal()}
-$('ckBack').onclick=()=>ckStep(false);
-$('ckA').onsubmit=async e=>{e.preventDefault();if(busy)return;const raw=$('ckW').value.trim(),n=r1(parseFloat(raw.replace(',','.'))),t=$('ckN').value.trim(),now=new Date().toISOString();if(raw&&!(n>=50&&n<=800))return toast('Enter a weight in pounds, like 182.4.');busy=true;
- try{const k=me+'_'+iso(),q=me+'_'+yday();
-  if(raw&&weights.get(k)?.lb!==n){const x={pid:me,date:iso(),lb:n,at:now};await save('weights/'+k,r=>r.set(x));weights.set(k,x)}
-  if(t!==(notes.get(q)?.text||'')){if(t){const x={pid:me,date:yday(),text:t,at:now};await save('notes/'+q,r=>r.set(x));notes.set(q,x)}else{await save('notes/'+q,r=>r.delete());notes.delete(q)}}
-  draw();if(ckDay)ckStep(true);else{$('check').close();toast('Saved.')}
- }catch(err){fail(err)}finally{busy=false}};
-async function answer(yes){if(busy||!ckDay)return;busy=true;const d=ckDay,k=me+'_'+d,x={pid:me,date:d,at:new Date().toISOString()};
- try{if(yes){if(miss(me,d)){await save('cheats/'+k,r=>r.delete());cheats.delete(k)}if(!checks.has(k)){await save('checks/'+k,r=>r.set({...x,kept:true}));checks.set(k,{...x,kept:true})}}
+ put($('ckAdd'),gone.length?`<div class="row"><span class="dim grow">Forgot to log?</span>${gone.map(([k,t])=>`<button type="button" data-late="${k}">Add ${t}</button>`).join('')}</div>`:'');
+ for(const b of document.querySelectorAll('[data-answer]'))b.setAttribute('aria-pressed',b.dataset.answer==='yes'?kept(me,d):miss(me,d))}
+function openCheck(){askedAt=Date.now();$('ckW').value=weights.get(me+'_'+iso())?.lb||'';$('ckN').value=notes.get(me+'_'+yday())?.text||'';drawCheck();$('check').showModal();$('check').scrollTop=0;$('ckHi').focus()}
+/* returns false if the weight doesn't make sense */
+async function saveNotes(){const raw=$('ckW').value.trim(),n=r1(parseFloat(raw.replace(',','.'))),t=$('ckN').value.trim(),now=new Date().toISOString(),k=me+'_'+iso(),q=me+'_'+yday();
+ if(raw&&!(n>=50&&n<=800)){toast('Enter a weight in pounds, like 182.4.');return false}
+ if(raw&&weights.get(k)?.lb!==n){const x={pid:me,date:iso(),lb:n,at:now};await save('weights/'+k,r=>r.set(x));weights.set(k,x)}
+ if(t!==(notes.get(q)?.text||'')){if(t){const x={pid:me,date:yday(),text:t,at:now};await save('notes/'+q,r=>r.set(x));notes.set(q,x)}else{await save('notes/'+q,r=>r.delete());notes.delete(q)}}
+ return true}
+$('ckForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;try{if(await saveNotes()){$('check').close();draw();toast('Saved.')}}catch(err){fail(err)}finally{busy=false}};
+async function answer(yes){if(busy)return;busy=true;const d=yday(),k=me+'_'+d,x={pid:me,date:d,at:new Date().toISOString()};
+ try{if(!await saveNotes())return;
+  if(yes){if(miss(me,d)){await save('cheats/'+k,r=>r.delete());cheats.delete(k)}if(!checks.has(k)){await save('checks/'+k,r=>r.set({...x,kept:true}));checks.set(k,{...x,kept:true})}}
   else if(!miss(me,d)){await save('cheats/'+k,r=>r.set(x));cheats.set(k,x);if(checks.has(k)){await save('checks/'+k,r=>r.delete());checks.delete(k)}
    for(const[p]of live())if(p!==me)await save('nudges/'+p+'_'+k,r=>r.set({from:me,to:p,text:'Had a bad day yesterday. Starting fresh today.',at:x.at,seen:false,cheat:true})).catch(console.warn)}
-  draw();$('check').close();const n=streak(me);toast(yes?`Streak continued: ${n} ${n===1?'day':'days'}.`:'Logged. Today is a fresh start.')
+  $('check').close();draw();const n=streak(me);toast(yes?`Streak continued: ${n} ${n===1?'day':'days'}.`:'Logged. Today is a fresh start.')
  }catch(err){fail(err)}finally{busy=false}}
-$('post').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCheck(true)}});
-$('goalsBox').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCheck(true)}else maybeAsk()});
+$('post').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCheck()}});
+$('goalsBox').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCheck()}else maybeAsk()});
 /* pops up by itself when there's something to answer, and in the morning when there's no weight yet */
 function maybeAsk(){if(!me||document.hidden||document.querySelector('dialog[open]')||Date.now()-askedAt<18e5)return;if(pending(me).length||new Date().getHours()<12&&!weights.has(me+'_'+iso()))openCheck()}
 $('gear').addEventListener('click',()=>{$('venmoIn').value=profile.get(me)?.venmo||'';const l=[...notes.values()].filter(x=>x.text).sort((a,b)=>b.date.localeCompare(a.date));put($('noteList'),l.map(x=>`<p class="mynote"><b>${esc(nice(x.date))}</b><br>${esc(x.text)}</p>`).join('')||'<p>No notes yet. You can add one at your morning check-in.</p>')});
@@ -232,8 +235,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.weight)return openWeigh(d.weight);
  if('checkin'in d)return openCheck();
  if(d.answer)return answer(d.answer==='yes');
- if(d.late){$('check').close();compose(d.late,-1);backToCheck=true;return}
- if('goals'in d){const c=$('check').open;if(c)$('check').close();openGoals();backToCheck=c;return}
+ if(d.late){try{if(!await saveNotes())return}catch(err){return fail(err)}$('check').close();compose(d.late,-1);backToCheck=true;return}
+ if('goals'in d){const c=$('check').open;if(c){try{if(!await saveNotes())return}catch(err){return fail(err)}$('check').close()}openGoals();backToCheck=c;return}
  if('plan'in d)return openPlan();
  if(d.wo)return openWo(d.wo);
  if(d.go){view=d.go;history.replaceState(null,'','#'+view);scrollTo(0,0);return draw()}
