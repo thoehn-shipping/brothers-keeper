@@ -1,7 +1,7 @@
 import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs/promises"; import os from "node:os"; import path from "node:path";
 import { createECDH, randomBytes } from "node:crypto";
 import { getStore } from "@netlify/blobs"; import { BlobsServer } from "@netlify/blobs/server"; import webpush from "web-push";
-import { handle, evening } from "../lib/server.mjs";
+import { handle, reminders } from "../lib/server.mjs";
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bk-")), srv = new BlobsServer({ directory: dir, token: "t" }), { port } = await srv.start(), u = "http://localhost:" + port;
 // the local stand-in checks and writes in two steps; the real one does it in one. One write at a time makes it act like the real one
 let line = Promise.resolve(); const oneAtATime = (a, o) => o?.method?.toUpperCase() === "PUT" ? (line = line.catch(() => {}).then(() => fetch(a, o))) : fetch(a, o);
@@ -94,10 +94,14 @@ test("8pm reminder: only at 8pm where you are, once, and only what's missing", a
   await call("POST", "/alerts", { sub: { endpoint: "https://web.push.apple.com/tim", keys }, tz: "America/New_York" }, tim); await call("POST", "/alerts", { sub: { endpoint: "https://web.push.apple.com/kev", keys }, tz: "America/Los_Angeles" }, kev);
   await save(tim, "set", "posts", "lunch001", { pid: T, date: "2026-12-30", kind: "meal", slot: "lunch", caption: "eggs" });
   const real = webpush.sendNotification, sent = []; webpush.sendNotification = async (s, b) => { sent.push([s.endpoint.split("/").pop(), JSON.parse(b).body]); };
-  assert.deepEqual(await evening(store, "https://x.test", new Date("2026-12-31T00:00:05Z")), []);
-  assert.deepEqual(await evening(store, "https://x.test", new Date("2026-12-31T01:00:05Z")), [T]); assert.deepEqual(await evening(store, "https://x.test", new Date("2026-12-31T01:30:00Z")), []);
+  assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T00:00:05Z")), []);
+  assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T01:00:05Z")), [T]); assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T01:30:00Z")), []);
   assert.deepEqual(sent, [["tim", "Not logged yet: breakfast and dinner."]]);
-  assert.deepEqual(await evening(store, "https://x.test", new Date("2026-12-31T04:00:05Z")), [K]);
+  assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T04:00:05Z")), [K]);
+  // 8am: Kevin weighed in, Tim didn't
+  sent.length = 0; await save(kev, "set", "weights", K + "_2026-12-31", { pid: K, date: "2026-12-31", lb: 200 });
+  assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T13:00:05Z")), [T]); assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T16:00:05Z")), []);
+  assert.deepEqual(sent, [["tim", "Time to weigh in and check in on yesterday."]]);
   webpush.sendNotification = real;
 });
 test("photos, import, pin reset, too many tries", async () => {
