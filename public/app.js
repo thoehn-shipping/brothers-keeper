@@ -11,7 +11,7 @@ const KIND={meal:'Meal',workout:'Workout'},SLOTS=['breakfast','lunch','dinner'],
 let db,assets,uid=null,me=null,view='today',photo=null,pokeTo=null,floor=iso(-WINDOW),busy=false;
 const people=new Map,posts=new Map,days=new Map,nudges=new Map,loaded={};
 const weights=new Map,goals=new Map,cheats=new Map,plans=new Map,checks=new Map,TYPE={crossfit:'CrossFit',cardio:'Run or cardio',recovery:'Recovery day',other:'Other'};
-const notes=new Map,food=new Map,diet=new Map,profile=new Map,aims=new Map,paid=new Map,groups=new Map,mine=new Map,comments=new Map,strangers=new Map;let gid=store.get('bk-group')||'',scope='';let wWho=null,woOn=null;
+const notes=new Map,food=new Map,diet=new Map,profile=new Map,aims=new Map,paid=new Map,groups=new Map,mine=new Map,comments=new Map,strangers=new Map,calls=new Map;let gid='',scope='';let wWho=null,woOn=null;
 
 /* saving */
 const chain={};
@@ -22,8 +22,9 @@ function fail(e){console.warn(e);toast(e?.say||"That didn't save. Check your con
 
 /* everyone owes the same four photos a day */
 const everyone=()=>[...people].sort((a,b)=>String(a[1].at).localeCompare(String(b[1].at)));
-/* the board shows one group at a time. With no group, it's just you */
-const group=()=>groups.get(gid)||[...groups.values()].sort((a,b)=>String(a.at).localeCompare(String(b.at)))[0];
+/* the board shows one group at a time and opens to the first one you joined. With no group, it's just you */
+const myGroups=()=>[...groups.values()].sort((a,b)=>String(a.joined?.[me]).localeCompare(String(b.joined?.[me])));
+const group=()=>groups.get(gid)||myGroups()[0];
 const order=()=>{const g=group();return everyone().filter(x=>g?g.members.includes(x[0]):x[0]===me)};
 /* open: a spot kept for someone who hasn't joined yet */
 const live=()=>order().filter(x=>!x[1].open);
@@ -87,18 +88,20 @@ function lead(){return ranks().map(x=>`<button class="${col(x.p)}${x.n&&x.pl===1
 /* groups */
 const gpic=g=>/^[a-f0-9]{32}$/.test(g?.photo||'')?`<img src="/api/photo/${g.photo}" alt="">`:`<span>${esc((g?.name||'?').slice(0,1).toUpperCase())}</span>`;
 const chip=(on,attr,t)=>`<button ${attr} aria-pressed="${on}">${esc(t)}</button>`;
-function pickGroup(){const g=group();return[...groups.values()].map(x=>chip(x===g,`data-group="${esc(x.id)}"`,x.name)).join('')}
+function callBar(){return[...calls].map(([k,c])=>`<div class="call"><span class="grow"><b>${esc(c.from)}</b> invited you to <b>${esc(c.group)}</b></span><button data-accept="${esc(k)}">Join</button><button class="text" data-decline="${esc(k)}">No thanks</button></div>`).join('')}
+const waiting=g=>g.asks?.length?`${g.asks.length} waiting to join`:'';
+function switchList(){const l=myGroups(),now=group();return l.map((g,i)=>`<button class="gsel" data-group="${esc(g.id)}" aria-pressed="${g===now}"><span class="gpic">${gpic(g)}</span><span><b>${esc(g.name)}</b><small>${[g.members.length+(g.members.length===1?' person':' people'),i?'':'opens first',waiting(g)].filter(Boolean).join(', ')}</small></span><span aria-hidden="true">${g===now?'✓':''}</span></button>`).join('')||'<p class="dim">You\'re not in a group yet.</p>'}
 const lines=t=>esc(t||'').replace(/\n/g,'<br>');
-function groupView(){const g=group(),new1='<div class="row"><button class="grow" data-newgroup>+ Start a new group</button><button class="grow" data-joinlink>I have a link</button></div>';
- if(!g)return`<div class="wrap stack"><h2>You're not in a group</h2><p>Start one and invite people, or paste an invite link.</p>${new1}</div>`;
+function groupView(){const g=group(),new1='<div class="row"><button class="grow" data-find>Find a group</button><button class="grow" data-newgroup>+ New group</button></div>';
+ if(!g)return`<div class="wrap stack"><h2>You're not in a group</h2><p>Find one and ask to join, or start your own.</p>${new1}<button data-joinlink>I have an invite link</button></div>`;
  const boss=g.owner===me,r=ranks(),n=g.news,inv=g.invites||[];
- return`<div class="wrap stack gv">${new1}<header class="ghead"><span class="gpic">${gpic(g)}</span><div class="grow"><h2>${esc(g.name)}</h2><p class="dim">${g.owner?`${esc(name(g.owner))} runs this group`:'No admin yet'}. Only members can see it.</p></div></header>
+ return`<div class="wrap stack gv">${new1}<header class="ghead"><span class="gpic">${gpic(g)}</span><div class="grow"><h2>${esc(g.name)}</h2><p class="dim">${g.owner?`${esc(name(g.owner))} runs this group`:'No admin yet'}. Only members see what's inside. ${g.hide?'Hidden from search.':'People can find it and ask to join.'}</p></div></header>
  ${n&&n.at>new Date(Date.now()-14*864e5).toISOString()?`<p class="gnews"><b>${esc(name(n.admin))} is the new admin.</b> ${esc(n.left)} left the group.</p>`:''}
  ${boss?'<button data-editgroup>Edit name, photo, rules and prizes</button>':''}
- <section class="gcard"><h3>Leaderboard</h3><div class="lrow head"><span></span><span></span><span>Streak</span><span>Best ever</span></div>${r.map(x=>`<div class="lrow ${col(x.p)}"><span class="big">${x.n?x.pl:'-'}</span><b>${esc(name(x.p))}</b><span class="big">${x.n}</span><span class="big dim">${x.b}</span></div>`).join('')}</section>
+ ${g.asks?.length?`<section class="gcard"><h3>Want to join</h3>${g.asks.map(a=>`<div class="ginv"><span><b>${esc(a.name)}</b></span><button data-letin="${esc(a.pid)}">Let in</button><button data-turnaway="${esc(a.pid)}">No</button></div>`).join('')}</section>`:''}<section class="gcard"><h3>Leaderboard</h3><div class="lrow head"><span></span><span></span><span>Streak</span><span>Best ever</span></div>${r.map(x=>`<div class="lrow ${col(x.p)}"><span class="big">${x.n?x.pl:'-'}</span><b>${esc(name(x.p))}</b><span class="big">${x.n}</span><span class="big dim">${x.b}</span></div>`).join('')}</section>
  <section class="gcard"><h3>Rules</h3><p>${lines(g.rules)||'<span class="dim">None yet.</span>'}</p></section>
  <section class="gcard"><h3>Prizes</h3><p>${lines(g.prizes)||'<span class="dim">None yet.</span>'}</p></section>
- <section class="gcard"><h3>Members</h3>${g.members.map(p=>`<div class="grow1"><span class="dot ${col(p)}" aria-hidden="true">${esc(name(p).slice(0,1).toUpperCase())}</span><span class="grow"><b>${esc(name(p))}</b>${p===g.owner?' <small>Admin</small>':people.get(p)?.open?' <small>Not joined yet</small>':''}</span>${boss&&p!==me?`<button data-kick="${esc(p)}" aria-label="Remove ${esc(name(p))}">Remove</button>`:''}</div>`).join('')}<button class="go" data-invite>Add someone by email</button></section>
+ <section class="gcard"><h3>Members</h3>${g.members.map(p=>`<div class="grow1"><span class="dot ${col(p)}" aria-hidden="true">${esc(name(p).slice(0,1).toUpperCase())}</span><span class="grow"><b>${esc(name(p))}</b>${p===g.owner?' <small>Admin</small>':people.get(p)?.open?' <small>Not joined yet</small>':''}</span>${boss&&p!==me?`<button data-kick="${esc(p)}" aria-label="Remove ${esc(name(p))}">Remove</button>`:''}</div>`).join('')}<button class="go" data-invite>Add someone</button></section>
  ${inv.length?`<section class="gcard"><h3>Your invites</h3>${inv.map(v=>{const d=Math.ceil((v.exp-Date.now())/864e5);return`<div class="ginv"><span><b>${esc(v.email)}</b><small>${d>0?`Waiting. ${d} ${d===1?'day':'days'} left`:'Expired'}</small></span><button data-resend="${esc(v.id)}">Resend</button><button data-revoke="${esc(v.id)}">Take back</button></div>`}).join('')}</section>`:''}
  <button class="text" data-leave>Leave this group</button></div>`}
 function startNote(){return practice()?`Practice until ${esc(nice(START))}. Then everyone starts at 0.`:iso()===START?'Day one is today. Everyone starts at 0.':''}
@@ -158,7 +161,7 @@ function draw(){
  if(!me&&people.has(uid))me=uid;
  $('app').hidden=$('nav').hidden=!me;
  if(!me)return;
- put($('gpick'),pickGroup());$('gpick').hidden=groups.size<2||view==='feed'&&scope==='public';put($('lead'),lead());
+ put($('calls'),callBar());put($('gswT'),group()?'Group: '+esc(group().name):'Find or start a group');$('gsw').classList.toggle('dotted',myGroups().some(g=>g.asks?.length));if($('switchDlg').open)put($('swList'),switchList());put($('lead'),lead());
  const nu=myNudge();
  $('nudge').hidden=!nu;$('nudge').classList.toggle('bad',!!nu?.cheat);if(nu)$('nudgeText').textContent=name(nu.from)+': '+nu.text;
  for(const s of document.querySelectorAll('[data-view]'))s.hidden=s.dataset.view!==view;
@@ -294,17 +297,21 @@ const drawSetAgain=()=>{$('setHabits')._h=null;drawSet()};
 $('emailSet').onsubmit=async e=>{e.preventDefault();try{$('myEmail').blur();await acct({email:$('myEmail').value.trim()});toast('Email saved.')}catch(err){fail(err)}};
 /* groups, invites, comments and profiles */
 const call=async(path,body)=>{const o=await window.keeper.api(path,{method:'POST',body});await window.keeper.load();return o};
-function showGroup(g){gid=g;scope='';store.set('bk-group',g);draw()}
+function showGroup(g){gid=g;scope='';scrollTo(0,0);draw()}
+let findT,findN=0;
+async function find(){const n=++findN;try{const{found}=await window.keeper.api('/group/find',{method:'POST',body:{q:$('fdIn').value}});if(n!==findN)return;put($('fdList'),found.map(g=>`<div class="ginv"><span><b>${esc(g.name)}</b><small>Run by ${esc(g.admin)}, ${g.size} ${g.size===1?'person':'people'}</small></span>${g.asked?`<button data-unask="${esc(g.id)}">Asked. Cancel</button>`:`<button class="go" data-ask="${esc(g.id)}">Ask to join</button>`}</div>`).join('')||'<p class="dim">No other groups found.</p>')}catch(e){fail(e)}}
+function openFind(){$('fdIn').value='';put($('fdList'),'<p class="dim">Looking…</p>');$('findDlg').showModal();$('fdT').focus();find()}
+$('fdIn').oninput=()=>{clearTimeout(findT);findT=setTimeout(find,300)};
 window.keeper.show=g=>{showGroup(g);view='group';draw()};
 let sureFn=null;function sure(t,p,yes,fn){$('sureT').textContent=t;$('sureP').textContent=p;$('sureYes').textContent=yes;sureFn=fn;$('sure').showModal();$('sureT').focus()}
 $('sureYes').onclick=async()=>{if(busy)return;busy=true;try{await sureFn();$('sure').close();toast('Done.')}catch(err){fail(err)}finally{busy=false}};
 let gOn=null,gPhoto='',gNew=null;
-function openGroup(g){gOn=g;gPhoto=g?.photo||'';gNew=null;$('gdTitle').textContent=g?'Edit group':'New group';$('gdName').value=g?.name||'';$('gdRules').value=g?.rules||'';$('gdPrizes').value=g?.prizes||'';$('gdPic').innerHTML=gpic(g||{name:'+'});$('gdAdd').hidden=!!g;$('gdEmail').value='';$('gdGo').textContent=g?'Save':'Start the group';$('groupDlg').showModal()}
+function openGroup(g){gOn=g;gPhoto=g?.photo||'';gNew=null;$('gdTitle').textContent=g?'Edit group':'New group';$('gdName').value=g?.given||'';$('gdFind').checked=!g?.hide;$('gdRules').value=g?.rules||'';$('gdPrizes').value=g?.prizes||'';$('gdPic').innerHTML=gpic(g||{name:'+'});$('gdAdd').hidden=!!g;$('gdEmail').value='';$('gdGo').textContent=g?'Save':'Start the group';$('groupDlg').showModal()}
 $('gdPick').onclick=()=>$('gdFile').click();
 $('gdFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{gNew=await shrink(f);$('gdPic').innerHTML=`<img src="${gNew}" alt="New group photo">`}catch{toast("That photo couldn't be read. Try another one.")}};
-$('groupForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;try{if(gNew)gPhoto=(await assets.upload(toBlob(gNew))).id;const x={name:$('gdName').value.trim(),rules:$('gdRules').value.trim(),prizes:$('gdPrizes').value.trim(),photo:gPhoto};
+$('groupForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;try{if(gNew)gPhoto=(await assets.upload(toBlob(gNew))).id;const x={name:$('gdName').value.trim(),rules:$('gdRules').value.trim(),prizes:$('gdPrizes').value.trim(),photo:gPhoto,hide:!$('gdFind').checked};
  if(gOn)await call('/group/edit',{gid:gOn.id,...x});else{const to=$('gdEmail').value.trim();showGroup((await call('/group',x)).id);view='group';draw();if(to){$('groupDlg').close();return invited(await call('/invite',{gid,email:to}))}}$('groupDlg').close();toast(gOn?'Group saved.':'Group started. Now add people.')}catch(err){fail(err)}finally{busy=false}};
-function openInvite(){$('invTitle').textContent='Add to '+group().name;$('invEmail').value='';$('inviteForm').hidden=false;$('invDone').hidden=true;$('inviteDlg').showModal()}
+function openInvite(){$('invTitle').textContent='Add to '+group().name;$('invEmail').value='';const k=matesOf().filter(p=>!group().members.includes(p));put($('invKnown'),k.length?`<b>Already on the app</b>${k.map(p=>`<div class="ginv"><span><b>${esc(name(p))}</b></span><button type="button" data-known="${esc(p)}">Invite</button></div>`).join('')}`:'');$('invKnown').hidden=!k.length;$('inviteForm').hidden=false;$('invDone').hidden=true;$('inviteDlg').showModal()}
 function invited(o){const t=`Join me on Brother's Keeper: ${o.link}`;$('inviteForm').hidden=true;$('invDone').hidden=false;$('invDoneT').textContent=o.sent?'Invite sent':'Invite ready';$('invWhy').textContent=o.sent?`We emailed ${o.email} a link to create a profile and join. You can send it yourself too.`:`Email isn't switched on yet, so send this link to ${o.email} yourself. It lets them create a profile and join.`;$('invLink').textContent=o.link;$('invText').href='sms:?&body='+encodeURIComponent(t);if(!$('inviteDlg').open)$('inviteDlg').showModal();$('invDoneT').focus()}
 $('inviteForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;try{invited(await call('/invite',{gid:group().id,email:$('invEmail').value}))}catch(err){fail(err)}finally{busy=false}};
 $('invMore').onclick=openInviteAgain;function openInviteAgain(){$('inviteDlg').close();openInvite()}
@@ -357,7 +364,17 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.talk)return openTalk(d.talk);
  if(d.unsay)return void call('/comment/delete',{...talkAt(),id:d.unsay}).catch(fail);
  if(d.prof)return openProf(d.prof);
- if(d.group)return showGroup(d.group);
+ if(d.group){$('switchDlg').close();return showGroup(d.group)}
+ if('switch'in d){put($('swList'),switchList());$('switchDlg').showModal();return $('swT').focus()}
+ if(('find'in d||'newgroup'in d||'joinlink'in d)&&$('switchDlg').open)$('switchDlg').close();
+ if('find'in d)return openFind();
+ if(d.ask)return void call('/group/ask',{gid:d.ask}).then(()=>{find();toast('Asked. You get in when their admin says yes.')}).catch(fail);
+ if(d.unask)return void call('/group/unask',{gid:d.unask}).then(find).catch(fail);
+ if(d.accept)return void call('/invite/accept',{id:d.accept}).then(o=>{showGroup(o.gid);toast('You joined '+group().name+'.')}).catch(fail);
+ if(d.decline)return void call('/invite/decline',{id:d.decline}).then(()=>toast('Invite cleared.')).catch(fail);
+ if(d.letin)return void call('/group/letin',{gid:group().id,pid:d.letin}).then(()=>toast(name(d.letin)+' is in.')).catch(fail);
+ if(d.turnaway)return void call('/group/turnaway',{gid:group().id,pid:d.turnaway}).then(()=>toast('Request cleared.')).catch(fail);
+ if(d.known){b.disabled=true;return void call('/invite/person',{gid:group().id,pid:d.known}).then(o=>{$('inviteDlg').close();toast(`${o.name} will see it in the app${o.pushed?', and got an alert':''}.`)}).catch(e=>{b.disabled=false;fail(e)})}
  if('scope'in d){scope=d.scope;return draw()}
  if('newgroup'in d)return openGroup(null);
  if('editgroup'in d)return openGroup(group());
@@ -394,7 +411,7 @@ async function start(){
  ({db,assets,uid}=await window.keeper.ready);
  const sub=(q,map,key,min)=>q.onSnapshot(n=>{const seen=new Set(n.docs.map(x=>x.id));for(const[k,v]of map)if(!seen.has(k)&&(!min||v.date>=min))map.delete(k);n.docs.forEach(x=>map.set(x.id,x.data()));loaded[key]=1;if(loaded.people&&loaded.posts&&loaded.checks){$('msg').hidden=true;draw()}});
  sub(db.collection('posts').where('date','>=',floor),posts,'posts',floor);
- for(const[k,m]of Object.entries({groups,mine,comments,names:strangers,people,days,nudges,weights,goals,cheats,plans,checks,notes,food,diet,profile,paid,aims}))sub(db.collection(k),m,k);
+ for(const[k,m]of Object.entries({groups,calls,mine,comments,names:strangers,people,days,nudges,weights,goals,cheats,plans,checks,notes,food,diet,profile,paid,aims}))sub(db.collection(k),m,k);
  $('testBar').hidden=!TEST;
  if(!habitsOf(me).length&&!store.get('bk-habits')){store.set('bk-habits','asked');openGoals()}else maybeAsk();
 }
