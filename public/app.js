@@ -11,7 +11,7 @@ const KIND={meal:'Meal',workout:'Workout'},SLOTS=['breakfast','lunch','dinner'],
 let db,assets,uid=null,me=null,view='today',photo=null,pokeTo=null,floor=iso(-WINDOW),busy=false;
 const people=new Map,posts=new Map,days=new Map,nudges=new Map,loaded={};
 const weights=new Map,goals=new Map,cheats=new Map,plans=new Map,checks=new Map,TYPE={crossfit:'CrossFit',cardio:'Run or cardio',recovery:'Recovery day',other:'Other'};
-const notes=new Map,food=new Map,diet=new Map,profile=new Map,aims=new Map,paid=new Map,groups=new Map,mine=new Map,comments=new Map,strangers=new Map,calls=new Map;let gid='',scope='';let wWho=null,woOn=null;
+const notes=new Map,food=new Map,diet=new Map,profile=new Map,aims=new Map,paid=new Map,groups=new Map,mine=new Map,comments=new Map,strangers=new Map,calls=new Map;let gid='';let wWho=null,woOn=null;
 
 /* saving */
 const chain={};
@@ -22,10 +22,13 @@ function fail(e){console.warn(e);toast(e?.say||"That didn't save. Check your con
 
 /* everyone owes the same four photos a day */
 const everyone=()=>[...people].sort((a,b)=>String(a[1].at).localeCompare(String(b[1].at)));
-/* the board shows one group at a time and opens to the first one you joined. With no group, it's just you */
+/* the board opens to Everyone: you, then people with public profiles. Or it shows one of your groups */
 const myGroups=()=>[...groups.values()].sort((a,b)=>String(a.joined?.[me]).localeCompare(String(b.joined?.[me])));
-const group=()=>groups.get(gid)||myGroups()[0];
-const order=()=>{const g=group();return everyone().filter(x=>g?g.members.includes(x[0]):x[0]===me)};
+const group=()=>groups.get(gid);
+const order=()=>{const g=group();return everyone().filter(([p,x])=>g?g.members.includes(p):p===me||x.pub&&!x.open)};
+/* the last thing each person did. Whoever posted last goes first */
+const lastOf=p=>{let b=null;for(const[m,t]of[[posts,0],[checks,'Check-in'],[cheats,'Check-in'],[weights,'Weigh-in']])for(const x of m.values())if(x.pid===p&&!x.auto&&x.at&&(!b||x.at>b.at))b={at:x.at,t:t||what(x)};return b};
+const ago=at=>{const d=new Date(at);return isNaN(d)?'':(iso(0,d)===iso()?'today':iso(0,d)===iso(-1)?'yesterday':d.toLocaleDateString(undefined,{month:'short',day:'numeric'}))+', '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})};
 /* open: a spot kept for someone who hasn't joined yet */
 const live=()=>order().filter(x=>!x[1].open);
 const matesOf=()=>[...new Set([...groups.values()].flatMap(g=>g.members))].filter(p=>p!==me&&people.has(p)&&!people.get(p).open);
@@ -34,7 +37,7 @@ const col=p=>'c'+Math.max(0,everyone().findIndex(x=>x[0]===p))%8;
 const name=p=>people.get(p)?.name||strangers.get(p)?.name||'Someone';
 /* anything counts with a photo, a screenshot or just words */
 const SNACKS=2; /* snacks a day before it turns red */
-const ok=x=>!!(x.photo||x.caption);
+const ok=x=>!!(x.photo||x.caption||x.hid); /* hid: you may see that it was posted, not what it was */
 /* nothing counts before the start day; anyone who joins later starts on the day they join */
 /* the test version started a few days early, so there's something to answer right away */
 const TEST=/--|^localhost$/.test(location.hostname),START=TEST?'2026-12-29':'2027-01-01';
@@ -81,7 +84,7 @@ const shownH=new Set;
 document.addEventListener('toggle',e=>{const k=e.target.dataset?.hab;if(k)e.target.open?shownH.add(k):shownH.delete(k)},true);
 function snackBox(p,mine){const n=[...posts.values()].filter(x=>x.pid===p&&x.kind==='snack'&&x.date===iso()&&ok(x)).length,T=mine?'button':'div',left=SNACKS-n;
  return`<${T} class="snk${left<0?' over':''}" ${mine?`data-new="snack" aria-label="Add a snack. ${n} of ${SNACKS} today"`:''}><span>Snacks<small>${!n?'None today':left>0?left+' left today':left===0?'At the limit':-left+' over the limit'}</small></span><span class="big">${n}<small>/${SNACKS}</small></span>${mine?'<span class="plus" aria-hidden="true">+</span>':''}</${T}>`}
-function goalList(p,mine){const g=goalsOf(p);if(!mine&&!g.length)return`<details class="goals" data-hab="${esc(p)}" ${shownH.has(p)?'open':''}><summary>Habits <span></span></summary><p class="dim">${shares(p,'habits')?'None yet.':'Private'}</p></details>`;return g.length?`<details class="goals" data-hab="${esc(p)}" ${shownH.has(p)?'open':''}><summary>Habits <span>${g.length}${mine?shares(me,'habits')?', shared':', private':''}</span></summary><ol>${g.map(t=>`<li>${habit(t)}</li>`).join('')}</ol>${mine?'<button data-goals>Edit habits</button>':''}</details>`:mine?'<button class="addh" data-goals>Add habits</button>':''}
+function goalList(p,mine){const g=goalsOf(p);if(!mine&&!g.length)return`<details class="goals" data-hab="${esc(p)}" ${shownH.has(p)?'open':''}><summary>Habits <span></span></summary><p class="dim">${shares(p,'habits')?'None yet.':'Private'}</p></details>`;return g.length?`<details class="goals" data-hab="${esc(p)}" ${shownH.has(p)?'open':''}><summary>Habits <span>${g.length}${mine?{me:', only you see these',group:', your groups see these',all:', everyone sees these'}[lvl('habits')]:''}</span></summary><ol>${g.map(t=>`<li>${habit(t)}</li>`).join('')}</ol>${mine?'<button data-goals>Edit habits</button>':''}</details>`:mine?'<button class="addh" data-goals>Add habits</button>':''}
 /* stays at the top of every screen */
 function aimBox(p,mine){const t=aims.get(p)?.text;return t?`<${mine?'button data-aim aria-label="Edit my goal"':'div'} class="aim"><span>Goal</span><b>${esc(t)}</b></${mine?'button':'div'}>`:mine?'<button class="aim ask" data-aim><span>Goal</span><b>Are you working towards anything?</b></button>':''}
 function lead(){return ranks().map(x=>`<button class="${col(x.p)}${x.n&&x.pl===1?' top':''}" data-jump="${esc(x.p)}" aria-label="${esc(name(x.p))}: ${x.n} day streak${x.n?', place '+x.pl:''}, best ever ${x.b}"><b>${esc(name(x.p))}</b><span class="big">${x.n}</span><small>Best ${x.b}</small></button>`).join('')}
@@ -90,10 +93,10 @@ const gpic=g=>/^[a-f0-9]{32}$/.test(g?.photo||'')?`<img src="/api/photo/${g.phot
 const chip=(on,attr,t)=>`<button ${attr} aria-pressed="${on}">${esc(t)}</button>`;
 function callBar(){return[...calls].map(([k,c])=>`<div class="call"><span class="grow"><b>${esc(c.from)}</b> invited you to <b>${esc(c.group)}</b></span><button data-accept="${esc(k)}">Join</button><button class="text" data-decline="${esc(k)}">No thanks</button></div>`).join('')}
 const waiting=g=>g.asks?.length?`${g.asks.length} waiting to join`:'';
-function switchList(){const l=myGroups(),now=group();return l.map((g,i)=>`<button class="gsel" data-group="${esc(g.id)}" aria-pressed="${g===now}"><span class="gpic">${gpic(g)}</span><span><b>${esc(g.name)}</b><small>${[g.members.length+(g.members.length===1?' person':' people'),i?'':'opens first',waiting(g)].filter(Boolean).join(', ')}</small></span><span aria-hidden="true">${g===now?'✓':''}</span></button>`).join('')||'<p class="dim">You\'re not in a group yet.</p>'}
+function switchList(){const l=myGroups(),now=group();return`<button class="gsel" data-group="" aria-pressed="${!now}"><span class="gpic"><span>★</span></span><span><b>Everyone</b><small>People with public profiles, opens first</small></span><span aria-hidden="true">${now?'':'✓'}</span></button>`+l.map((g,i)=>`<button class="gsel" data-group="${esc(g.id)}" aria-pressed="${g===now}"><span class="gpic">${gpic(g)}</span><span><b>${esc(g.name)}</b><small>${[g.members.length+(g.members.length===1?' person':' people'),waiting(g)].filter(Boolean).join(', ')}</small></span><span aria-hidden="true">${g===now?'✓':''}</span></button>`).join('')}
 const lines=t=>esc(t||'').replace(/\n/g,'<br>');
 function groupView(){const g=group(),new1='<div class="row"><button class="grow" data-find>Find a group</button><button class="grow" data-newgroup>+ New group</button></div>';
- if(!g)return`<div class="wrap stack"><h2>You're not in a group</h2><p>Find one and ask to join, or start your own.</p>${new1}<button data-joinlink>I have an invite link</button></div>`;
+ if(!g)return`<div class="wrap stack gv"><h2>Your groups</h2>${myGroups().map(x=>`<button class="gsel" data-group="${esc(x.id)}"><span class="gpic">${gpic(x)}</span><span><b>${esc(x.name)}</b><small>${[x.members.length+(x.members.length===1?' person':' people'),waiting(x)].filter(Boolean).join(', ')}</small></span><span aria-hidden="true">›</span></button>`).join('')||'<p>You\'re not in one yet. Find one and ask to join, or start your own.</p>'}${new1}<button data-joinlink>I have an invite link</button><section class="gcard"><h3>Everyone</h3><p>The main page shows people who made their profile public. ${mine.get(me)?.pub?"You're on it.":"You're not on it."}</p><button data-vis>Change who sees me</button></section></div>`;
  const boss=g.owner===me,r=ranks(),n=g.news,inv=g.invites||[];
  return`<div class="wrap stack gv">${new1}<header class="ghead"><span class="gpic">${gpic(g)}</span><div class="grow"><h2>${esc(g.name)}</h2><p class="dim">${g.owner?`${esc(name(g.owner))} runs this group`:'No admin yet'}. Only members see what's inside. ${g.hide?'Hidden from search.':'People can find it and ask to join.'}</p></div></header>
  ${n&&n.at>new Date(Date.now()-14*864e5).toISOString()?`<p class="gnews"><b>${esc(name(n.admin))} is the new admin.</b> ${esc(n.left)} left the group.</p>`:''}
@@ -113,7 +116,7 @@ function moves(){const m=monday(),t=iso();return live().sort((a,b)=>(b[0]===me)-
 function side(p){const s=status(p,iso()),mine=p===me,n=streak(p);
  if(people.get(p).open&&!mine)return`<article class="side wait ${col(p)}"><h2>${esc(name(p))}</h2><p>Not joined yet. Send the app link and the family code.</p></article>`;
  const todo=mine&&(pending(p).length||!weights.has(p+'_'+iso()));
- return`<article class="side ${col(p)}" id="c-${esc(p)}"><header class="nm"><h2>${esc(name(p))}</h2>${mine&&!todo?'<button class="edit" data-checkin>Edit check-in</button>':''}</header>${todo?`<button class="ci" data-checkin>${pending(p).length?'Check in: how was yesterday?':'Check in'}</button>`:''}${tiles(p,n)}${weightBox(p,mine)}<div class="two">${count('workout','Workout',s.workout,1,mine,s)}${count('meal','Meals',s.meal,3,mine,s)}</div>${mine?'<div class="duo"><button data-new="workout">Add workout</button><button data-new="meal">Add meal</button></div>':''}${snackBox(p,mine)}${foodLine(p)}${goalList(p,mine)}${aimBox(p,mine)}<div class="end">${mine||!isMate(p)?'':`<button data-poke="${esc(p)}">Nudge ${esc(name(p))}</button>`}</div></article>`}
+ return`<article class="side ${col(p)}" id="c-${esc(p)}"><header class="nm"><div><h2>${esc(name(p))}</h2>${lastOf(p)?`<small class="last">${esc(lastOf(p).t)}, ${esc(ago(lastOf(p).at))}</small>`:''}</div>${mine&&!todo?'<button class="edit" data-checkin>Edit check-in</button>':''}</header>${todo?`<button class="ci" data-checkin>${pending(p).length?'Check in: how was yesterday?':'Check in'}</button>`:''}${tiles(p,n)}${weightBox(p,mine)}<div class="two">${count('workout','Workout',s.workout,1,mine,s)}${count('meal','Meals',s.meal,3,mine,s)}</div>${mine?'<div class="duo"><button data-new="workout">Add workout</button><button data-new="meal">Add meal</button></div>':''}${snackBox(p,mine)}${foodLine(p)}${goalList(p,mine)}${aimBox(p,mine)}<div class="end">${mine||!isMate(p)?'':`<button data-poke="${esc(p)}">Nudge ${esc(name(p))}</button>`}</div></article>`}
 const monday=(n=0)=>iso(n*7-(new Date().getDay()+6)%7);
 const names=a=>a.length<2?a[0]||'':a.slice(0,-1).join(', ')+' and '+a.at(-1);
 /* the monthly bet: shortest best streak of the month pays everyone else. Ties go to whoever had fewer bad days */
@@ -129,18 +132,16 @@ function week(){if(!group()?.bet)return'';const m=iso().slice(0,7),pm=iso(-1,par
  if(final&&lost.length){const win=old.map(x=>x.p).filter(p=>!lost.includes(p));bill=lost.map(l=>{const did=paid.get(l)?.months?.[pm],mine=l===me;
   return`<div class="owe stack"><p><b>${esc(monthName(pm))}:</b> ${mine?'you came':esc(name(l))+' came'} in last and ${mine?'owe':'owes'} ${esc(names(win.map(name)))} $${PAY}${win.length>1?' each':''}.${did?' <b>Paid.</b>':''}</p>${mine&&!did?`<div><button data-paid="${pm}">I paid everyone</button></div>`:''}</div>`}).join('')}
  return`<div class="wrap stack"><h2>${esc(monthName(soon?START.slice(0,7):m))} bet</h2><p>Last place in streaks Venmos everyone else $${PAY}. You all get a reminder when the month ends.</p>${soon?`<p class="dim">It starts ${esc(nice(START))}.</p>`:t.length<2?'<p class="dim">It takes at least two people who were here on the 1st.</p>':`<div class="mrow head"><i></i><b></b><span>Bad Days</span><span>Best streak</span></div>${rows}<p>${low.length?`If it ended today, <b>${esc(names(low.map(name)))}</b> would pay.`:'All tied right now.'}</p>`}${bill}</div>`}
-function board(){const ps=order().map(x=>x[0]).sort((a,b)=>(b===me)-(a===me));
- return ps.map(side).join('')}
+function board(){const ps=order().map(([p,x])=>({p,open:!!x.open,at:lastOf(p)?.at||''})).sort((a,b)=>(b.p===me)-(a.p===me)||a.open-b.open||b.at.localeCompare(a.at));
+ return ps.map(x=>side(x.p)).join('')+(!group()&&ps.length<2?'<p class="none">Nobody else has made their profile public yet. Tap the name at the top to open one of your groups.</p>':'')}
 const blob=x=>/^[\w-]{8,64}$/.test(x.photo||'')?'/api/photo/'+x.photo:'';
 const pic=x=>blob(x)?`<img src="${blob(x)}" alt="">`:`<em class="typed">${esc(x.caption)}</em>`;
 const sorted=()=>[...posts].filter(x=>people.has(x[1].pid)&&(blob(x[1])||x[1].caption)).sort((a,b)=>b[1].date.localeCompare(a[1].date)||String(b[1].at).localeCompare(String(a[1].at)));
 /* check-ins show up in the feed too */
 const events=()=>[['checks',checks],['cheats',cheats],['weights',weights]].flatMap(([c,m])=>[...m].filter(([k,x])=>x.date>=floor&&people.has(x.pid)&&(c!=='checks'||kept(x.pid,x.date))).map(([k,x])=>[c+'/'+k,{...x,good:c==='checks',w:c==='weights',ev:true}]));
-/* one group's posts, or the public ones from people outside your groups. Posts from before groups belong to the first one */
-const outside=()=>[...people.keys()].filter(p=>p!==me&&!isMate(p));
-const inScope=x=>{if(scope==='public')return!isMate(x.pid)&&x.pid!==me;const g=group();return g?g.members.includes(x.pid)&&(x.groups?x.groups.includes(g.id):g.id==='family'||x.pid===me&&x.at>=g.at):x.pid===me};
+/* one group's posts, or on Everyone: yours and the ones from public profiles. Posts from before groups belong to the first one */
+const inScope=x=>{const g=group();return g?g.members.includes(x.pid)&&(x.groups?x.groups.includes(g.id):g.id==='family'||x.pid===me&&x.at>=g.at):x.pid===me||!!people.get(x.pid)?.pub};
 const feed=()=>[...sorted(),...events()].filter(([,x])=>inScope(x)).sort((a,b)=>String(b[1].at).localeCompare(String(a[1].at)));
-function scopes(){return outside().length?chip(scope!=='public','data-scope=""',group()?.name||'Me')+chip(scope==='public','data-scope="public"','Public'):''}
 /* reactions: one emoji each. Likes from before count as 💪 */
 const EMOJI=['💪','🔥','👏','❤️','😂','👀'],rx=(x,p)=>x.props?.[p]===true?'💪':x.props?.[p]||'';let rxOpen='';
 const talkOn=k=>[...comments].filter(([,c])=>c.on===(k.includes('/')?k:'posts/'+k)).sort((a,b)=>a[1].at.localeCompare(b[1].at));
@@ -151,9 +152,8 @@ const talkPeek=k=>{const t=talkOn(k);return t.length?`<div class="says">${t.slic
 const what=x=>{if(x.w)return'Weigh-in';if(x.ev)return'Check-in';if(x.kind==='snack')return'Snack';if(x.kind==='meal'&&SLOTS.includes(x.slot))return cap(x.slot);if(x.kind!=='meal')return Object.hasOwn(TYPE,x.type||'')?'Workout - '+TYPE[x.type]:'Workout';const n=[...posts.values()].filter(y=>y.pid===x.pid&&y.date===x.date&&y.kind==='meal'&&y.photo&&y.at<=x.at).length;return'Meal '+n};
 const streakWord=x=>{const d=iso(-1,parse(x.date)),n=runTo(x.pid,d,d<START);return kept(x.pid,d)?`<p>Streak continued: ${n} ${n===1?'day':'days'}</p>`:miss(x.pid,d)?'<p>Streak broke yesterday</p>':''};
 function card([k,x]){const run=x.good?runTo(x.pid,x.date,x.date<START):0,K=esc(k),t=new Date(x.at),n=esc(name(x.pid));
- return`<article class="post ${col(x.pid)}" id="p-${K}"><header><span class="dot" aria-hidden="true">${esc(name(x.pid).slice(0,1).toUpperCase())}</span><div class="grow" style="line-height:1.25"><button class="nmb" data-prof="${esc(x.pid)}">${n}</button><br><span class="dim">${what(x)}</span></div>${x.pid===me&&!x.ev?`<button class="text" data-wo="${K}">Edit</button><button class="text" data-del="${K}">Delete</button>`:''}</header>${x.w?`<div class="shot txt win" data-shot="${K}"><div><span class="big">${+x.lb>0?r1(+x.lb)+' lb':'Weighed in ✓'}</span>${+x.lb>0&&x.pid===me&&!mine.get(me)?.shareWeight?'<p>Only you see the number. Everyone else sees "Weighed in ✓".</p>':''}${streakWord(x)}</div></div>`:x.ev?`<div class="shot txt ${x.good?'good':'badday'}" data-shot="${K}"><div>${x.good?`<span class="big">${run}</span><p>${run===1?'day. A new streak starts.':'days. Streak continued!'}</p>`:`<span class="big">Bad day</span><p>${x.auto?"No check-in, so it counts.":'Fell off. Starting fresh.'}</p>`}</div></div>`:blob(x)?`<div class="shot${x.kind==='workout'?' fit':''}" data-shot="${K}"><img src="${blob(x)}" loading="lazy" draggable="false" alt="${what(x)} from ${n}"></div>`:`<div class="shot txt" data-shot="${K}"><p>${esc(x.caption)}</p></div>`}${acts(k,x)}${x.caption&&blob(x)?`<p style="padding:2px 20px 0;overflow-wrap:anywhere;white-space:pre-line"><b>${n}</b> ${esc(x.caption)}</p>`:''}<p class="dim" style="padding:2px 20px 0;font-size:14px">${x.ev&&!x.w?'For '+esc(nice(x.date).replace(/^(Y|T)/,c=>c.toLowerCase())).replace(/^tuesday|^thursday/,c=>c[0].toUpperCase()+c.slice(1)):esc(nice(x.date))}${isNaN(t)?'':', '+esc(t.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}${x.edited?', edited':''}</p>${x.pid===me&&x.kind==='workout'&&!x.type?`<button class="fixit" data-wo="${K}">Pick the workout type so it counts in your week</button>`:''}${talkPeek(k)}</article>`}
+ return`<article class="post ${col(x.pid)}" id="p-${K}"><header><span class="dot" aria-hidden="true">${esc(name(x.pid).slice(0,1).toUpperCase())}</span><div class="grow" style="line-height:1.25"><button class="nmb" data-prof="${esc(x.pid)}">${n}</button><br><span class="dim">${what(x)}</span></div>${x.pid===me&&!x.ev?`<button class="text" data-wo="${K}">Edit</button><button class="text" data-del="${K}">Delete</button>`:''}</header>${x.w?`<div class="shot txt win" data-shot="${K}"><div><span class="big">${+x.lb>0?r1(+x.lb)+' lb':'Weighed in ✓'}</span>${+x.lb>0&&x.pid===me&&lvl('weight')==='me'?'<p>Only you see the number. Everyone else sees "Weighed in ✓".</p>':''}${streakWord(x)}</div></div>`:x.ev?`<div class="shot txt ${x.good?'good':'badday'}" data-shot="${K}"><div>${x.good?`<span class="big">${run}</span><p>${run===1?'day. A new streak starts.':'days. Streak continued!'}</p>`:`<span class="big">Bad day</span><p>${x.auto?"No check-in, so it counts.":'Fell off. Starting fresh.'}</p>`}</div></div>`:blob(x)?`<div class="shot${x.kind==='workout'?' fit':''}" data-shot="${K}"><img src="${blob(x)}" loading="lazy" draggable="false" alt="${what(x)} from ${n}"></div>`:`<div class="shot txt" data-shot="${K}"><p>${esc(x.caption)}</p></div>`}${acts(k,x)}${x.caption&&blob(x)?`<p style="padding:2px 20px 0;overflow-wrap:anywhere;white-space:pre-line"><b>${n}</b> ${esc(x.caption)}</p>`:''}<p class="dim" style="padding:2px 20px 0;font-size:14px">${x.ev&&!x.w?'For '+esc(nice(x.date).replace(/^(Y|T)/,c=>c.toLowerCase())).replace(/^tuesday|^thursday/,c=>c[0].toUpperCase()+c.slice(1)):esc(nice(x.date))}${isNaN(t)?'':', '+esc(t.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}${x.edited?', edited':''}${x.pid===me&&!group()&&!(mine.get(me)?.pub&&(x.ev||lvl('posts')==='all'))?'. '+(x.ev||lvl('posts')!=='me'?'Only your groups see this':'Only you see this'):''}</p>${x.pid===me&&x.kind==='workout'&&!x.type?`<button class="fixit" data-wo="${K}">Pick the workout type so it counts in your week</button>`:''}${talkPeek(k)}</article>`}
 const myNudge=()=>{const last=[...posts.values()].reduce((a,x)=>x.pid===me&&x.at>a?x.at:a,'');return[...nudges].map(([k,v])=>({k,...v})).filter(n=>(n.to||n.k)===me&&!n.seen&&(n.cheat||n.at>last)).sort((a,b)=>b.at.localeCompare(a.at))[0]};
-const inGroupNow=x=>{const s=scope;scope='';const y=inScope(x);scope=s;return y};
 function draw(){
  $('gear').hidden=!me;$('date').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
  if(!loaded.people)return;
@@ -161,14 +161,13 @@ function draw(){
  if(!me&&people.has(uid))me=uid;
  $('app').hidden=$('nav').hidden=!me;
  if(!me)return;
- put($('calls'),callBar());put($('gswT'),group()?'Group: '+esc(group().name):'Find or start a group');$('gsw').classList.toggle('dotted',myGroups().some(g=>g.asks?.length));if($('switchDlg').open)put($('swList'),switchList());put($('lead'),lead());
+ put($('calls'),callBar());put($('gswT'),group()?'Group: '+esc(group().name):'Everyone');$('gsw').classList.toggle('dotted',myGroups().some(g=>g.asks?.length));if($('switchDlg').open)put($('swList'),switchList());put($('lead'),lead());
  const nu=myNudge();
  $('nudge').hidden=!nu;$('nudge').classList.toggle('bad',!!nu?.cheat);if(nu)$('nudgeText').textContent=name(nu.from)+': '+nu.text;
  for(const s of document.querySelectorAll('[data-view]'))s.hidden=s.dataset.view!==view;
  for(const b of document.querySelectorAll('[data-go]'))b.dataset.go===view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
- if(view==='today'){$('board').className=people.size>2?'many':'';put($('diet'),dietBar());put($('startNote'),startNote());$('startNote').hidden=!startNote();put($('board'),board());put($('moves'),moves());put($('week'),week());$('week').hidden=!week();const l=sorted().filter(x=>x[1].date===iso()&&inGroupNow(x[1]));put($('todayFeed'),l.length?'<div class="thumbs">'+l.map(([k,x])=>`<button class="${col(x.pid)}" data-see="${esc(k)}" aria-label="${what(x)} from ${esc(name(x.pid))}">${pic(x)}<span>${what(x)}</span></button>`).join('')+'</div>':'<p class="none">Nothing yet today. First one to post sets the pace.</p>')}
+ if(view==='today'){$('board').className=people.size>2?'many':'';put($('diet'),dietBar());put($('startNote'),startNote());$('startNote').hidden=!startNote();put($('board'),board());put($('moves'),moves());put($('week'),week());$('week').hidden=!week();const l=sorted().filter(x=>x[1].date===iso()&&inScope(x[1]));put($('todayFeed'),l.length?'<div class="thumbs">'+l.map(([k,x])=>`<button class="${col(x.pid)}" data-see="${esc(k)}" aria-label="${what(x)} from ${esc(name(x.pid))}">${pic(x)}<span>${what(x)}</span></button>`).join('')+'</div>':'<p class="none">Nothing yet today. First one to post sets the pace.</p>')}
  if(view==='group')put($('groupView'),groupView());
- if(scope==='public'&&!outside().length)scope='';put($('scope'),scopes());$('scope').hidden=!scopes();
  if(view==='feed')put($('allFeed'),feed().map(card).join('')||'<p class="none" style="padding-inline:16px">Nothing here yet. Tap Post to add the first one.</p>');
  if(view==='history')put($('grid'),live().map(([p])=>{let c='';for(let i=-34;i<=0;i++){const d=iso(i),s=status(p,d);c+=`<button data-day="${d}" data-who="${esc(p)}" ${s.of?'':'disabled'} class="${s.full?'full':!s.of?'no':''}${miss(p,d)?' ch':kept(p,d)?' kp':''}" style="--p:${s.of?Math.round(s.got/s.of*100):0}%" aria-label="${esc(name(p))}, ${esc(nice(d))}: ${s.got} of ${s.of} done${miss(p,d)?', bad day':kept(p,d)?', habits kept':''}">${parse(d).getDate()}</button>`}return`<div class="${col(p)} stack"><h3 style="font-size:24px">${esc(name(p))}, ${streak(p)}-day streak</h3><div class="cells">${c}</div></div>`}).join(''));
  if($('dayview').open)drawDay();
@@ -208,9 +207,15 @@ async function react(k,e,only){const[c,i]=k.includes('/')?k.split('/'):['posts',
 let tap={};
 $('allFeed').addEventListener('click',e=>{const s=e.target.closest('[data-shot]');if(!s)return;const k=s.dataset.shot,n=Date.now();if(tap.k===k&&n-tap.t<350){tap={};react(k,'💪',true);const f=document.querySelector(`[data-shot="${CSS.escape(k)}"]`);f.classList.remove('pop');void f.offsetWidth;f.classList.add('pop');setTimeout(()=>f.classList.remove('pop'),850)}else tap={k,t:n}});
 
-/* private unless that person shares it. The server does the hiding */
-const shares=(p,k)=>{const x=profile.get(p);return x?.share?x.share[k]===true:k==='food'&&x?.priv?.food===false},priv=(p,k)=>!shares(p,k);
-document.addEventListener('change',async e=>{const k=e.target.dataset?.share;if(!k)return;const old=profile.get(me),x={pid:me,share:Object.fromEntries(['habits','goal','plan','food'].map(n=>[n,n===k?e.target.checked:shares(me,n)]))};profile.set(me,x);try{await save('profile/'+me,r=>r.set(x));draw();toast(e.target.checked?'Shared. People in your groups can see it now.':'Private. Only you see it now.')}catch(err){old?profile.set(me,old):profile.delete(me);e.target.checked=!e.target.checked;fail(err)}});
+/* for other people the server says yes or no. For yourself it gives the level: me, group or all */
+const lvl=k=>mine.get(me)?.levels?.[k]||(k==='posts'?'group':'me'),shares=(p,k)=>p===me?lvl(k)!=='me':profile.get(p)?.share?.[k]===true;
+const LVW={me:'Only me',group:'My groups',all:'Everyone'};
+function visUI(){const p=document.querySelector('[name=pub]:checked')?.value==='1';for(const e of document.querySelectorAll('[data-lv]')){e.options[2].disabled=!p;if(!p&&e.value==='all')e.value='group'}}
+function openVis(){const m=mine.get(me)||{};for(const e of document.querySelectorAll('[name=pub]'))e.checked=(m.chose||m.pub)?(e.value==='1')===!!m.pub:false;for(const e of document.querySelectorAll('[data-lv]')){e.options[2].disabled=false;e.value=lvl(e.dataset.lv)}visUI();$('visDlg').showModal();$('visDlg').scrollTop=0;$('visT').focus()}
+for(const e of document.querySelectorAll('[name=pub]'))e.onchange=visUI;
+$('visForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;try{const pub=document.querySelector('[name=pub]:checked').value==='1',share=Object.fromEntries([...document.querySelectorAll('[data-lv]')].map(x=>[x.dataset.lv,x.value]));
+ /* what you hide is hidden before you go public */
+ await save('profile/'+me,r=>r.set({pid:me,share}));await acct({pub,chose:true});$('visDlg').close();toast(pub?'Saved. You show on the main page.':'Saved. Only your groups see you.')}catch(err){fail(err)}finally{busy=false}};
 
 /* calories and protein: optional, and only a best guess */
 const tracking=()=>!!diet.get(me)?.on;
@@ -218,7 +223,7 @@ const eats=(d,p=me)=>[...posts].filter(([,x])=>x.pid===p&&x.date===d&&x.kind!=='
 function totals(d,p=me){const f=food.get(p+'_'+d)?.items||{},t={cal:0,pro:0};for(const[k]of eats(d,p))if(f[k]){t.cal+=+f[k].cal||0;t.pro+=+f[k].pro||0}return t}
 function dietBar(){if(!tracking())return'';const g=diet.get(me),t=totals(iso()),n=x=>Math.round(x).toLocaleString(),f=food.get(me+'_'+iso())?.items||{},l=eats(iso());
  const row=(label,v,goal,u)=>`<div><span class="dl">${label}</span><b><span class="big">${n(v)}</span>${u}</b>${goal?`<span class="dm"><i style="width:${Math.min(100,v/goal*100)}%"></i></span><small>${v<=goal?n(goal-v)+u+' left':n(v-goal)+u+' over'} of ${n(goal)}${u}</small>`:''}</div>`;
- return`<section class="fcard" aria-label="Your food today"><header><h3>Food today</h3><small>${priv(me,'food')?'Only you see this':'Everyone can see this'}</small><button data-diet>Edit</button></header><div class="two">${row('Calories',t.cal,g.cal,'')}${row('Protein',t.pro,g.pro,'g')}</div>${l.length?`<ul>${l.map(([k,x])=>`<li><span><b>${esc(what(x))}</b>${x.caption?' '+esc(x.caption.length>60?x.caption.slice(0,60)+'…':x.caption):''}</span><span>${f[k]?`${n(+f[k].cal||0)} cal, ${n(+f[k].pro||0)}g`:'No numbers yet'}</span></li>`).join('')}</ul>`:'<p class="dim">Nothing logged yet today.</p>'}</section>`}
+ return`<section class="fcard" aria-label="Your food today"><header><h3>Food today</h3><small>${{me:'Only you see this',group:'Your groups see this',all:'Anyone who can see you sees this'}[lvl('food')]}</small><button data-diet>Edit</button></header><div class="two">${row('Calories',t.cal,g.cal,'')}${row('Protein',t.pro,g.pro,'g')}</div>${l.length?`<ul>${l.map(([k,x])=>`<li><span><b>${esc(what(x))}</b>${x.caption?' '+esc(x.caption.length>60?x.caption.slice(0,60)+'…':x.caption):''}</span><span>${f[k]?`${n(+f[k].cal||0)} cal, ${n(+f[k].pro||0)}g`:'No numbers yet'}</span></li>`).join('')}</ul>`:'<p class="dim">Nothing logged yet today.</p>'}</section>`}
 const setFood=(d,fn)=>save('food/'+me+'_'+d,async r=>{const items={...food.get(me+'_'+d)?.items};fn(items);const x={pid:me,date:d,items,at:new Date().toISOString()};await r.set(x);food.set(me+'_'+d,x)});
 async function guess(k,x){if(!tracking()||x.kind==='workout')return;try{const g=await window.keeper.api('/estimate',{method:'POST',body:{what:what(x),text:x.caption||'',photo:x.photo||''}});await setFood(x.date,i=>i[k]={cal:g.cal,pro:g.pro});draw();if($('dietDlg').open)drawFood();toast(`About ${g.cal} calories, ${g.pro}g protein.`)}catch(e){toast(e?.say||"Couldn't guess that one. Tap your totals to type it in.")}}
 function drawFood(){const f=food.get(me+'_'+iso())?.items||{},l=eats(iso());put($('foodRows'),tracking()?l.map(([k,x])=>`<div class="frow"><p><b>${esc(what(x))}</b>${x.caption?' '+esc(x.caption.slice(0,80)):''}</p><label>Calories<input data-f="${esc(k)}" data-n="cal" type="number" inputmode="numeric" min="0" max="5000" value="${f[k]?+f[k].cal:''}"></label><label>Protein<input data-f="${esc(k)}" data-n="pro" type="number" inputmode="numeric" min="0" max="400" value="${f[k]?+f[k].pro:''}"></label>${f[k]?'':`<button type="button" data-guess="${esc(k)}">Guess for me</button>`}</div>`).join('')||'<p class="dim">Meals and snacks you log today will show up here.</p>':'')}
@@ -241,7 +246,7 @@ function openWeigh(p){wWho=p;drawWeigh();$('weigh').showModal()}
 /* the morning check-in, all on one screen: weight, a private note, then yesterday's habits */
 let backToCheck=false,askedAt=0;
 const yday=()=>iso(-1);
-function drawCheck(){const d=yday(),on=counts(me,d),h=new Date().getHours();$('ckHi').textContent=(h<12?'Good morning, ':h<17?'Good afternoon, ':'Good evening, ')+name(me);$('ckB').hidden=!on;tick('ckW1',1,weights.has(me+'_'+iso()));tick('ckB1',2,answered(me,d));$('ckWho').textContent=mine.get(me)?.shareWeight?'Everyone in your groups sees this number.':'Only you see the number. Everyone else just sees that you weighed in.';
+function drawCheck(){const d=yday(),on=counts(me,d),h=new Date().getHours();$('ckHi').textContent=(h<12?'Good morning, ':h<17?'Good afternoon, ':'Good evening, ')+name(me);$('ckB').hidden=!on;tick('ckW1',1,weights.has(me+'_'+iso()));tick('ckB1',2,answered(me,d));$('ckWho').textContent={me:'Only you see the number. Everyone else just sees that you weighed in.',group:'Your groups can see this number.',all:'Anyone who can see you sees this number.'}[lvl('weight')];
  $('ckSave').textContent=on&&!answered(me,d)?'Save weight and notes only':'Save';if(!on)return;
  const all=habitsOf(me).filter(h=>!h.gone&&h.on),g=all.filter(h=>h.rem).map(h=>h.t),s=status(me,d),gone=[!s.workout&&['workout','a workout'],s.meal<3&&['meal','a meal']].filter(Boolean);
  put($('ckHabits'),g.length?`<ol class="ckl">${g.map(t=>`<li>${habit(t)}</li>`).join('')}</ol>`:all.length?'<p>Your habits are hidden from this reminder. Change that in Settings.</p>':'<p>You haven\'t picked your habits yet.</p><button type="button" data-goals style="margin-top:10px">Pick my habits</button>');
@@ -267,7 +272,7 @@ $('post').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCh
 $('goalsBox').addEventListener('close',()=>{if(backToCheck){backToCheck=false;openCheck()}else maybeAsk()});
 /* pops up by itself when there's something to answer, and in the morning when there's no weight yet */
 function maybeAsk(){if(!me||document.hidden||document.querySelector('dialog[open]'))return;if(!aims.has(me)&&!store.get('bk-aim')){store.set('bk-aim','asked');return openAim()}if(Date.now()-askedAt<18e5)return;if(pending(me).length||new Date().getHours()<12&&!weights.has(me+'_'+iso()))openCheck()}
-$('gear').addEventListener('click',()=>{$('dietBtn').textContent=tracking()?'Edit my goals or turn it off':'Turn on food tracking';for(const b of document.querySelectorAll('[data-share]'))b.checked=shares(me,b.dataset.share);const l=[...notes.values()].filter(x=>x.text).sort((a,b)=>b.date.localeCompare(a.date));put($('noteList'),l.map(x=>`<p class="mynote"><b>${esc(nice(x.date))}</b><br>${esc(x.text)}</p>`).join('')||'<p>No notes yet. You can add one at your morning check-in.</p>')});
+$('gear').addEventListener('click',()=>{$('dietBtn').textContent=tracking()?'Edit my goals or turn it off':'Turn on food tracking';const l=[...notes.values()].filter(x=>x.text).sort((a,b)=>b.date.localeCompare(a.date));put($('noteList'),l.map(x=>`<p class="mynote"><b>${esc(nice(x.date))}</b><br>${esc(x.text)}</p>`).join('')||'<p>No notes yet. You can add one at your morning check-in.</p>')});
 /* habits: each can show in the morning reminder, be paused, or be archived */
 const habitsOf=p=>{const g=goals.get(p);return Array.isArray(g?.habits)?g.habits:goalsOf(p).map((t,i)=>({id:'old'+String(i).padStart(4,'0'),t,rem:true,on:true}))};
 async function saveHabits(l){const x={pid:me,habits:l,items:l.filter(h=>h.on&&!h.gone).map(h=>h.t),at:new Date().toISOString()};await save('goals/'+me,r=>r.set(x));goals.set(me,x);draw()}
@@ -286,23 +291,23 @@ function drawSet(){const m=mine.get(me)||{},l=habitsOf(me).filter(h=>!h.gone),tz
  put($('setHabits'),l.map(h=>`<div class="habset"><p>${habit(h.t)}</p><label class="sw"><span>Show in morning reminder</span><input type="checkbox" role="switch" data-hab-rem="${esc(h.id)}" ${h.rem?'checked':''} ${h.on?'':'disabled'}></label><label class="sw"><span>${h.on?'Active':'Paused'}</span><input type="checkbox" role="switch" data-hab-on="${esc(h.id)}" ${h.on?'checked':''}></label></div>`).join('')||'<p class="dim">No habits yet.</p>');
  if(document.activeElement!==$('myEmail'))$('myEmail').value=m.email||'';$('remTime').value=m.rem?.time||'07:00';$('remMail').checked=!!m.email&&m.rem?.email===true;
  $('remState').textContent=`Times are for where you are (${tz}).`+(!m.mail?" Email isn't switched on for the app yet, so it comes as a phone alert.":!m.email?' Add your email below to get it by email.':'');
- for(const e of document.querySelectorAll('[data-acct]'))e.checked=!!m[e.dataset.acct];$('pubHow').textContent=m.pub?'Anyone on the app can see your posts and profile.':'Only people who share a group with you can see your posts and profile.'}
+ put($('visNow'),`<p>${m.pub?'<b>Everyone</b> on the app can see you.':'<b>Only your groups</b> can see you.'}</p><ul class="vnow">${[['posts','Posts'],['weight','Weight number'],['habits','Habits'],['goal','Goal'],['plan','Weekly plan'],['food','Calories and protein']].map(([k,t])=>`<li><span>${t}</span><span>${LVW[lvl(k)]}</span></li>`).join('')}</ul>`)}
 $('gear').addEventListener('click',drawSet);
 document.addEventListener('change',async e=>{const t=e.target,d=t.dataset||{};try{
  if(d.habRem||d.habOn){const k=d.habRem||d.habOn;await saveHabits(habitsOf(me).map(h=>h.id===k?{...h,[d.habRem?'rem':'on']:t.checked}:h));drawSet();toast('Saved.')}
- else if(d.acct){await acct({[d.acct]:t.checked});toast(d.acct==='pub'?t.checked?'Your account is public.':'Your account is private.':t.checked?'Your weight number shows on your posts now.':'Your weight number is hidden.')}
  else if(t.id==='remTime'||t.id==='remMail'){if(t.id==='remMail'&&t.checked&&!mine.get(me)?.email){t.checked=false;return toast('Add your email first.')}await acct({rem:{time:$('remTime').value,email:t.id==='remMail'?t.checked:mine.get(me)?.rem?.email??null}});toast('Saved.')}
 }catch(err){drawSetAgain();fail(err)}});
 const drawSetAgain=()=>{$('setHabits')._h=null;drawSet()};
 $('emailSet').onsubmit=async e=>{e.preventDefault();try{$('myEmail').blur();await acct({email:$('myEmail').value.trim()});toast('Email saved.')}catch(err){fail(err)}};
 /* groups, invites, comments and profiles */
 const call=async(path,body)=>{const o=await window.keeper.api(path,{method:'POST',body});await window.keeper.load();return o};
-function showGroup(g){gid=g;scope='';scrollTo(0,0);draw()}
+function showGroup(g){gid=g;scrollTo(0,0);draw()}
 let findT,findN=0;
 async function find(){const n=++findN;try{const{found}=await window.keeper.api('/group/find',{method:'POST',body:{q:$('fdIn').value}});if(n!==findN)return;put($('fdList'),found.map(g=>`<div class="ginv"><span><b>${esc(g.name)}</b><small>Run by ${esc(g.admin)}, ${g.size} ${g.size===1?'person':'people'}</small></span>${g.asked?`<button data-unask="${esc(g.id)}">Asked. Cancel</button>`:`<button class="go" data-ask="${esc(g.id)}">Ask to join</button>`}</div>`).join('')||'<p class="dim">No other groups found.</p>')}catch(e){fail(e)}}
 function openFind(){$('fdIn').value='';put($('fdList'),'<p class="dim">Looking…</p>');$('findDlg').showModal();$('fdT').focus();find()}
 $('fdIn').oninput=()=>{clearTimeout(findT);findT=setTimeout(find,300)};
 window.keeper.show=g=>{showGroup(g);view='group';draw()};
+$('visDlg').addEventListener('close',()=>{if(mine.get(me)?.chose)nextAsk()});
 let sureFn=null;function sure(t,p,yes,fn){$('sureT').textContent=t;$('sureP').textContent=p;$('sureYes').textContent=yes;sureFn=fn;$('sure').showModal();$('sureT').focus()}
 $('sureYes').onclick=async()=>{if(busy)return;busy=true;try{await sureFn();$('sure').close();toast('Done.')}catch(err){fail(err)}finally{busy=false}};
 let gOn=null,gPhoto='',gNew=null;
@@ -352,6 +357,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.answer)return answer(d.answer==='yes');
  if(d.late){try{if(!await saveNotes())return}catch(err){return fail(err)}$('check').close();compose(d.late,-1);backToCheck=true;return}
  if('goals'in d){if($('settings').open)$('settings').close();const c=$('check').open;if(c){try{if(!await saveNotes())return}catch(err){return fail(err)}$('check').close()}openGoals();backToCheck=c;return}
+ if('vis'in d){if($('settings').open)$('settings').close();return openVis()}
  if('aim'in d)return openAim();
  if('plan'in d)return openPlan();
  if(d.wo)return openWo(d.wo);
@@ -364,7 +370,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.talk)return openTalk(d.talk);
  if(d.unsay)return void call('/comment/delete',{...talkAt(),id:d.unsay}).catch(fail);
  if(d.prof)return openProf(d.prof);
- if(d.group){$('switchDlg').close();return showGroup(d.group)}
+ if('group'in d){$('switchDlg').close();return showGroup(d.group)}
  if('switch'in d){put($('swList'),switchList());$('switchDlg').showModal();return $('swT').focus()}
  if(('find'in d||'newgroup'in d||'joinlink'in d)&&$('switchDlg').open)$('switchDlg').close();
  if('find'in d)return openFind();
@@ -375,7 +381,6 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.letin)return void call('/group/letin',{gid:group().id,pid:d.letin}).then(()=>toast(name(d.letin)+' is in.')).catch(fail);
  if(d.turnaway)return void call('/group/turnaway',{gid:group().id,pid:d.turnaway}).then(()=>toast('Request cleared.')).catch(fail);
  if(d.known){b.disabled=true;return void call('/invite/person',{gid:group().id,pid:d.known}).then(o=>{$('inviteDlg').close();toast(`${o.name} will see it in the app${o.pushed?', and got an alert':''}.`)}).catch(e=>{b.disabled=false;fail(e)})}
- if('scope'in d){scope=d.scope;return draw()}
  if('newgroup'in d)return openGroup(null);
  if('editgroup'in d)return openGroup(group());
  if('joinlink'in d){$('jdLink').value='';return $('joinDlg').showModal()}
@@ -413,6 +418,11 @@ async function start(){
  sub(db.collection('posts').where('date','>=',floor),posts,'posts',floor);
  for(const[k,m]of Object.entries({groups,calls,mine,comments,names:strangers,people,days,nudges,weights,goals,cheats,plans,checks,notes,food,diet,profile,paid,aims}))sub(db.collection(k),m,k);
  $('testBar').hidden=!TEST;
+ nextAsk();
+}
+/* first: who can see you. Then habits, a goal and the check-in */
+function nextAsk(){if(!me||document.querySelector('dialog[open]'))return;
+ if(!mine.get(me)?.chose)return openVis();
  if(!habitsOf(me).length&&!store.get('bk-habits')){store.set('bk-habits','asked');openGoals()}else maybeAsk();
 }
 window.keeper.toast=toast;

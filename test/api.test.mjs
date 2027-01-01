@@ -97,8 +97,10 @@ test("private unless you share it, and the server does the hiding", async () => 
   // choices made before this update: only calories someone chose to show stay shown
   await store.setJSON("own/" + T, { ...(await store.get("own/" + T, { type: "json" })), profile: { [T]: { pid: T, priv: { weight: false, habits: false, goal: false, plan: false, food: false } } } });
   let k = await see(kev); assert.ok(k.diet[T] && !k.goals[T] && !k.plans[T] && !k.aims[T]);
-  await set({ share: { habits: true, goal: true } }); k = await see(kev); assert.ok(k.goals[T] && k.aims[T].text === "Hyrox" && !k.plans[T] && !k.diet[T]); assert.equal(k.profile[T].share.habits, true);
-  await call("POST", "/me", { shareWeight: true }, tim); assert.equal((await see(kev)).weights[w].lb, 190); await call("POST", "/me", { shareWeight: false }, tim);
+  // the yes or no switches from the version before this meant "my groups"
+  await store.setJSON("own/" + T, { ...(await store.get("own/" + T, { type: "json" })), profile: { [T]: { pid: T, share: { habits: true, food: false } } } }); k = await see(kev); assert.ok(k.goals[T] && !k.diet[T]);
+  await set({ share: { habits: "group", goal: "all", plan: "nonsense" } }); k = await see(kev); assert.ok(k.goals[T] && k.aims[T].text === "Hyrox" && !k.plans[T] && !k.diet[T]); assert.equal(k.profile[T].share.habits, true);
+  await set({ share: { weight: "group" } }); assert.equal((await see(kev)).weights[w].lb, 190);
   await set({ share: {} }); none(await see(kev)); assert.deepEqual((await see(kev)).notes, {}); assert.equal((await save(kev, "set", "profile", T, { pid: K, share: {} })).s, 403);
 });
 test("month end: tells the loser and the winner, once, when it's final", async () => {
@@ -176,7 +178,11 @@ test("a second group: private, posts go to both, and outsiders see nothing", asy
   assert.equal((await save(amy, "set", "nudges", K + "_" + A, { from: A, to: K, text: "hey", at: "x", seen: false })).s, 403);
   const pic = (await call("POST", "/photo", null, kev, new Uint8Array([0xff, 0xd8, 0xff, 5]))).b.id; assert.equal((await call("GET", "/photo/" + pic, null, amy)).s, 404); assert.equal((await call("GET", "/photo/" + pic, null, tim)).s, 200);
   // public: now anyone on the app can see him
-  await call("POST", "/me", { pub: true }, kev); assert.ok((await st(amy)).posts.kevs0001); assert.equal((await save(amy, "update", "posts", "kevs0001", { props: { [A]: "🔥" } }, kp)).s, 200);
+  await call("POST", "/me", { pub: true, chose: true }, kev); let o = (await st(amy)).posts.kevs0001; assert.equal(o.hid, true); assert.equal(o.caption, undefined); assert.equal(o.kind, "snack");
+  assert.equal((await save(amy, "update", "posts", "kevs0001", { props: { [A]: "🔥" } }, kp)).s, 403); assert.equal((await call("POST", "/comment", { on: "posts/kevs0001", pid: K, date: kp.date, text: "hi" }, amy)).s, 403); assert.equal((await call("GET", "/photo/" + pic, null, amy)).s, 404);
+  const old = (await call("GET", "/posts?from=2026-12-01&to=2027-01-01", null, amy)).b.posts; assert.equal(old.kevs0001.caption, undefined); await call("POST", "/comment", { on: "posts/kevs0001", pid: K, date: kp.date, text: "insiders" }, tim); assert.equal(JSON.stringify((await st(amy)).comments).includes("insiders"), false);
+  await save(kev, "set", "profile", K, { pid: K, share: { posts: "all", habits: "group" } }); await save(kev, "set", "goals", K, { pid: K, items: ["Kev habit"] }); o = await st(amy); assert.equal(o.posts.kevs0001.caption, "k"); assert.equal(o.goals[K], undefined); assert.ok((await st(tim)).goals[K]); assert.equal((await call("GET", "/photo/" + pic, null, amy)).s, 200);
+  await save(kev, "set", "profile", K, { pid: K, share: { posts: "me" } }); assert.equal((await st(tim)).posts.kevs0001.hid, true); assert.equal((await st(kev)).posts.kevs0001.caption, "k"); await save(kev, "set", "profile", K, { pid: K, share: { posts: "all" } }); assert.equal((await save(amy, "update", "posts", "kevs0001", { props: { [A]: "🔥" } }, kp)).s, 200);
   assert.equal((await st(tim)).names[A], undefined); await call("POST", "/me", { pub: false }, kev); assert.equal((await st(amy)).posts.kevs0001, undefined);
 });
 test("reactions and comments", async () => {
@@ -205,7 +211,7 @@ test("removing, leaving, and who takes over", async () => {
 test("habits: five in use, archived ones are kept", async () => {
   const h = (n, x = {}) => ({ id: "habit00" + n, t: "H" + n, rem: true, on: true, ...x }), put = l => save(tim, "set", "goals", T, { pid: T, habits: l });
   assert.equal((await put([1, 2, 3, 4, 5, 6].map(n => h(n)))).s, 400); assert.equal((await put([h(1), h(2, { on: false }), h(3, { gone: true })])).s, 200);
-  assert.deepEqual((await st(tim)).goals[T].items, ["H1"]); assert.equal((await st(tim)).goals[T].habits.length, 3); assert.equal((await st(amy)).goals[T], undefined); await save(tim, "set", "profile", T, { pid: T, share: { habits: true } }); assert.deepEqual((await st(amy)).goals[T].items, ["H1"]); assert.equal((await st(amy)).goals[T].habits, undefined);
+  assert.deepEqual((await st(tim)).goals[T].items, ["H1"]); assert.equal((await st(tim)).goals[T].habits.length, 3); assert.equal((await st(amy)).goals[T], undefined); await save(tim, "set", "profile", T, { pid: T, share: { habits: "group" } }); assert.deepEqual((await st(amy)).goals[T].items, ["H1"]); assert.equal((await st(amy)).goals[T].habits, undefined);
 });
 
 test("finding groups, asking to join, and in-app invites", async () => {

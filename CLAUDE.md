@@ -29,7 +29,7 @@ There is no build step and no framework. Data and photos live in Netlify Blobs, 
 - The morning check-in answers for yesterday. Yes: the streak grows. No, or no answer by midnight: a Bad Day, and the streak is 0.
 - Streaks start over each month. "All time" shows only when the run is longer than this month's. Falling off resets both. The leaderboard goes by the longest current streak and shows each person's best ever.
 - Groups: each person can be in many. New posts, check-ins and weigh-ins carry `groups`, the list of groups they went to. Anything without it is from before groups and belongs to the first one (`family`). When an admin leaves, the earliest-invited person who has joined takes over.
-- The app opens to the first group a person joined (`group()` in `app.js`). A group with no name shows its members' names (`nameOf()` in `groups.mjs`).
+- The app opens to Everyone: you, then people with public profiles, whoever posted last first (`board()` in `app.js`). Groups use the same order. The dropdown at the top switches. A group with no name shows its members' names (`nameOf()` in `groups.mjs`).
 - Anyone can find a group unless its admin hides it, and ask to join. Search shows its name, admin and size, never members or posts. The admin lets people in. People already on the app are invited by name, inside the app.
 - Who can see someone: people who share a group with them, or everyone if their account is public. That's `visible()`, and every address that returns or changes someone's things must use it.
 - Invites last 7 days, work once, and only the sender can resend or take one back. Only a fingerprint of the link is stored.
@@ -41,7 +41,7 @@ There is no build step and no framework. Data and photos live in Netlify Blobs, 
 - Alerts: the morning checklist at each person's own time (7:00 to start), 8pm if the day isn't logged, nudges, comments, someone falling off, a new admin, and who owes on the 1st.
 
 ## Don't break these
-- Notes are private, always. Weight number, habits, goal, weekly plan, calories and protein are private unless their owner shares them. Name, streak, Bad Days, posts, and workout, meal and snack counts always show to people who can see you. Hiding happens in `state()` in `server.mjs`, so hidden data never reaches another phone. Never do it only on the page.
+- Notes are private, always. Posts, weight number, habits, goal, weekly plan, and calories and protein each have a level: only me, my groups, or everyone (`level()` in `server.mjs`). Posts start at my groups, the rest at only me. Name, streak, Bad Days, and workout, meal and snack counts always show to people who can see you. When posts are hidden, others get a bare post (`hid`) so the counts still work. Hiding happens in `state()` in `server.mjs`, so hidden data never reaches another phone. Never do it only on the page.
 - Don't rename or delete stored data, and don't change the ids in `ROSTER`: people's history hangs on them. Never delete saved data without asking.
 - Calorie goals under 1,200 are refused. Keep that.
 - Inputs stay 16px or larger, or iPhones zoom in and the page looks cut off.
