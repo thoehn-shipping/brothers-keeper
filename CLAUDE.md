@@ -29,6 +29,8 @@ There is no build step and no framework. Data and photos live in Netlify Blobs, 
 - The morning check-in answers for yesterday. Yes: the streak grows. No, or no answer by midnight: a Bad Day, and the streak is 0.
 - Streaks start over each month. "All time" shows only when the run is longer than this month's. Falling off resets both. The leaderboard goes by the longest current streak and shows each person's best ever.
 - Groups: each person can be in many. New posts, check-ins and weigh-ins carry `groups`, the list of groups they went to. Anything without it is from before groups and belongs to the first one (`family`). When an admin leaves, the earliest-invited person who has joined takes over.
+- The app opens to the first group a person joined (`group()` in `app.js`). A group with no name shows its members' names (`nameOf()` in `groups.mjs`).
+- Anyone can find a group unless its admin hides it, and ask to join. Search shows its name, admin and size, never members or posts. The admin lets people in. People already on the app are invited by name, inside the app.
 - Who can see someone: people who share a group with them, or everyone if their account is public. That's `visible()`, and every address that returns or changes someone's things must use it.
 - Invites last 7 days, work once, and only the sender can resend or take one back. Only a fingerprint of the link is stored.
 - The family code opens the first group. Invited people log in with their email and a PIN of 6 or more numbers.

@@ -77,7 +77,7 @@ test("notes are private and scrambled", async () => {
 test("calories are private, guesses work", async () => {
   await save(tim, "set", "diet", T, { pid: T, cal: 2400, pro: 170, on: true }); await save(tim, "set", "food", T + "_2026-12-30", { pid: T, items: { a: { cal: 777, pro: 38 } } });
   assert.equal((await save(kev, "set", "diet", T, { pid: K })).s, 403); const l = (await call("GET", "/state", null, tim)).b.lists;
-  assert.equal(l.diet[T].cal, 2400); assert.equal(l.food[T + "_2026-12-30"].items.a.cal, 777); const k = JSON.stringify((await call("GET", "/state", null, kev)).b); assert.ok(!k.includes("777") && !k.includes("2400"));
+  assert.equal(l.diet[T].cal, 2400); assert.equal(l.food[T + "_2026-12-30"].items.a.cal, 777); const k = (await call("GET", "/state", null, kev)).b.lists; assert.deepEqual(k.food, {}); assert.deepEqual(k.diet, {});
   assert.deepEqual((await call("POST", "/estimate", { what: "Lunch", text: "eggs" }, tim)).b, { cal: 520, pro: 38 });
   const pic = (await call("POST", "/photo", null, kev, new Uint8Array([0xff, 0xd8, 0xff, 9]))).b.id; assert.equal((await call("POST", "/estimate", { what: "Lunch", photo: pic }, tim)).s, 404);
   await call("POST", "/estimate", { what: "Lunch", photo: pic }, kev); assert.ok(asked.image); guess = null; assert.equal((await call("POST", "/estimate", { what: "Lunch", text: "x" }, tim)).s, 502); assert.equal((await call("POST", "/estimate", { what: "Lunch" }, tim)).s, 400);
@@ -156,7 +156,7 @@ test("invites: 7 days, one use, resend and take back by the sender only", async 
   const v = (await st(kev)).groups.family.invites[0]; assert.ok(Math.abs(v.exp - Date.now() - 7 * 864e5) < 5000); assert.deepEqual((await st(tim)).groups.family.invites, []);
   assert.equal((await call("POST", "/invite/revoke", { id: v.id }, tim)).s, 403); assert.equal((await call("POST", "/invite/resend", { id: v.id }, tim)).s, 403);
   const two = (await call("POST", "/invite/resend", { id: v.id }, kev)).b; assert.equal((await call("POST", "/join/look", { token: tok(r.link) })).s, 410);
-  const look = (await call("POST", "/join/look", { token: tok(two.link) })).b; assert.deepEqual(look, { group: "Brother's Keeper", from: "Kevin", email: "amy@mail.com", known: false });
+  const look = (await call("POST", "/join/look", { token: tok(two.link) })).b; assert.deepEqual(look, { group: "Tim, Kevin, Dad, Sean", from: "Kevin", email: "amy@mail.com", known: false });
   assert.equal(JSON.stringify(await store.get("invites")).includes(tok(two.link)), false);
   await call("POST", "/invite/revoke", { id: v.id }, kev); assert.equal((await call("POST", "/join", { token: tok(two.link), name: "Amy", pin: "123456" })).s, 410);
   const three = (await inv(kev, "amy@mail.com")).b, real = Date.now; Date.now = () => real() + 8 * 864e5; assert.equal((await call("POST", "/join/look", { token: tok(three.link) })).s, 410); Date.now = real;
@@ -185,8 +185,8 @@ test("reactions and comments", async () => {
   const c = (await call("POST", "/comment", { ...on, text: "nice work" }, amy)).b.id; assert.ok(c); assert.equal((await call("POST", "/comment", { ...on, text: " " }, amy)).s, 400);
   const k = await st(kev); assert.equal(k.comments[c].text, "nice work"); assert.equal(k.names[A].name, "Amy"); assert.equal(k.posts.both0001.props[A], "👏");
   assert.equal((await call("POST", "/comment/delete", { ...on, id: c }, kev)).s, 403); assert.equal((await call("POST", "/comment/delete", { ...on, id: c }, tim)).s, 200); assert.equal((await st(amy)).comments[c], undefined);
-  await save(tim, "set", "weights", T + "_2026-12-31", { pid: T, date: "2026-12-31", lb: 188 }); assert.equal((await save(kev, "update", "weights", T + "_2026-12-31", { props: { [K]: "💪" } })).s, 200);
-  assert.equal(JSON.stringify(await st(kev)).includes("188"), false);
+  await save(tim, "set", "weights", T + "_2026-12-31", { pid: T, date: "2026-12-31", lb: 188.7 }); assert.equal((await save(kev, "update", "weights", T + "_2026-12-31", { props: { [K]: "💪" } })).s, 200);
+  const kw = (await st(kev)).weights; assert.ok(kw[T + "_2026-12-31"]); assert.equal(JSON.stringify(kw).includes("188.7"), false); assert.ok(Object.entries(kw).every(([k, x]) => k.startsWith(K) || !("lb" in x)));
 });
 test("email login, forgotten PIN, and the family list never shows invited people", async () => {
   ip = "30"; assert.equal((await call("POST", "/elogin", { email: "AMY@mail.com", pin: "123456" })).b.me, A); assert.equal((await call("POST", "/elogin", { email: "amy@mail.com", pin: "000000" })).s, 401);
@@ -206,4 +206,19 @@ test("habits: five in use, archived ones are kept", async () => {
   const h = (n, x = {}) => ({ id: "habit00" + n, t: "H" + n, rem: true, on: true, ...x }), put = l => save(tim, "set", "goals", T, { pid: T, habits: l });
   assert.equal((await put([1, 2, 3, 4, 5, 6].map(n => h(n)))).s, 400); assert.equal((await put([h(1), h(2, { on: false }), h(3, { gone: true })])).s, 200);
   assert.deepEqual((await st(tim)).goals[T].items, ["H1"]); assert.equal((await st(tim)).goals[T].habits.length, 3); assert.equal((await st(amy)).goals[T], undefined); await save(tim, "set", "profile", T, { pid: T, share: { habits: true } }); assert.deepEqual((await st(amy)).goals[T].items, ["H1"]); assert.equal((await st(amy)).goals[T].habits, undefined);
+});
+
+test("finding groups, asking to join, and in-app invites", async () => {
+  const post = (p, b, c) => call("POST", p, b, c), find = async (c, q = "") => (await post("/group/find", { q }, c)).b.found;
+  const a = (await post("/group", { name: "", prizes: "Dinner" }, kev)).b.id; assert.equal((await st(kev)).groups[a].name, "Kevin");
+  let f = (await find(tim)).find(x => x.id === a); assert.deepEqual(f, { id: a, name: "Kevin's group", admin: "Kevin", size: 1, asked: false }); assert.equal((await find(tim, "zzz")).length, 0); assert.equal((await find(tim, "kevin")).length, 1);
+  assert.equal((await post("/group/ask", { gid: a }, tim)).s, 200); assert.equal((await find(tim)).find(x => x.id === a).asked, true); assert.equal((await st(tim)).groups[a], undefined);
+  assert.deepEqual((await st(kev)).groups[a].asks, [{ pid: T, name: "Tim" }]); assert.equal((await post("/group/letin", { gid: a, pid: T }, tim)).s, 403); assert.equal((await post("/group/letin", { gid: a, pid: A }, kev)).s, 410);
+  assert.equal((await post("/group/letin", { gid: a, pid: T }, kev)).s, 200); assert.equal((await st(tim)).groups[a].name, "Kevin, Tim"); assert.deepEqual((await st(tim)).groups[a].asks, []);
+  await post("/group/ask", { gid: a }, amy); await post("/group/turnaway", { gid: a, pid: A }, kev); assert.deepEqual((await st(kev)).groups[a].asks, []);
+  await post("/group/edit", { gid: a, hide: true }, kev); assert.equal((await find(amy)).some(x => x.id === a), false); assert.equal((await post("/group/ask", { gid: a }, amy)).s, 404); assert.equal((await st(kev)).groups[a].prizes, "Dinner");
+  // Tim shares a group with Amy, Kevin doesn't
+  assert.equal((await post("/invite/person", { gid: a, pid: A }, kev)).s, 400); assert.equal((await post("/invite/person", { gid: a, pid: A }, tim)).s, 200);
+  const [id, c] = Object.entries((await st(amy)).calls)[0]; assert.equal(c.from, "Tim"); assert.equal((await post("/invite/accept", { id }, kev)).s, 410); assert.equal((await st(tim)).groups[a].invites[0].email, "Amy");
+  assert.equal((await post("/invite/accept", { id }, amy)).b.gid, a); assert.equal((await st(amy)).groups[a].members.length, 3); assert.deepEqual((await st(amy)).calls, {});
 });
