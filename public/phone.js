@@ -67,16 +67,18 @@ document.addEventListener("visibilitychange", check);
 addEventListener("online", check);
 
 let done;
-window.keeper = { api, ready: new Promise(r => done = r) };
-const enter = async () => { await load(); $("login").hidden = true; done({ db, assets, uid: me }); syncAlerts(); };
+window.keeper = { api, load: () => load(), ready: new Promise(r => done = r) };
+const enter = async () => { await load(); $("login").hidden = true; if (lists.mine?.[me]) api("/me", { method: "POST", body: { tz: tzNow() } }).catch(() => {}); done({ db, assets, uid: me }); syncAlerts(); };
 
 /* ---------- logging in ---------- */
+const hash = k => new RegExp("[#&]" + k + "=([\\w-]{20,60})").exec(location.hash)?.[1] || "", tzNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+let token = hash("join"); const pinToken = hash("pin");
 const installed = () => matchMedia("(display-mode:standalone)").matches || navigator.standalone === true;
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 let code = "", who = null;
 function step(id) {
   $("msg").hidden = true; $("login").hidden = false;
-  for (const s of ["install", "codeForm", "whoStep", "pinForm"]) $(s).hidden = s !== id;
+  for (const s of ["install", "codeForm", "whoStep", "pinForm", "emailForm", "joinForm", "joined", "newPinForm"]) $(s).hidden = s !== id;
   $(id).querySelector("input:not([type=file])")?.focus();
 }
 const form = (id, fn) => $(id).onsubmit = async e => {
@@ -106,10 +108,37 @@ form("pinForm", async () => {
   await api("/login", { method: "POST", body: { code, id: who?.id, name: $("newNameIn").value, pin: $("pin").value } });
   await enter();
 });
+$("byEmail").onclick = () => step("emailForm"); $("toCode").onclick = () => step("codeForm");
+form("emailForm", async () => { await api("/elogin", { method: "POST", body: { email: $("emIn").value, pin: $("emPin").value } }); await enter(); await joinNow(); });
+$("forgot").onclick = async () => {
+  const email = $("emIn").value.trim(); if (!email) return say("Type your email first.");
+  try { await api("/forgot", { method: "POST", body: { email } }); say("If that email has an account, a link is on its way."); } catch (e) { say(e.say); }
+};
+form("newPinForm", async () => { await api("/newpin", { method: "POST", body: { token: pinToken, pin: $("newPin").value } }); history.replaceState(null, "", "/"); await enter(); });
+/* invitations */
+let invite = null;
+async function look() {
+  try { invite = await api("/join/look", { method: "POST", body: { token } }); } catch (e) { token = ""; history.replaceState(null, "", "/"); step("codeForm"); return say(e.say); }
+  if (invite.known) { $("emIn").value = invite.email; $("emailHow").textContent = `${invite.from} invited you to ${invite.group}. Log in to join.`; return step("emailForm"); }
+  $("joinTitle").textContent = "Join " + invite.group; $("joinHow").textContent = `${invite.from} invited ${invite.email}. You'll log in with that email and the PIN you make here.`; step("joinForm");
+}
+form("joinForm", async () => {
+  await api("/join", { method: "POST", body: { token, name: $("joinName").value, pin: $("joinPin").value, tz: tzNow() } });
+  token = ""; history.replaceState(null, "", "/"); if (iphone && !installed()) step("joined"); else await enter();
+});
+$("joinedGo").onclick = () => enter().catch(e => say(e.say));
+// already logged in: an invitation adds one more group
+async function joinNow(t = token) {
+  if (!t) return; token = ""; history.replaceState(null, "", "/");
+  try { const { gid } = await api("/join", { method: "POST", body: { token: t } }); await load(); window.keeper.show?.(gid); say("You joined " + lists.groups[gid].name + "."); } catch (e) { say(e.say || "Try again."); }
+}
+window.keeper.join = joinNow; addEventListener("hashchange", () => { const t = hash("join"); if (t && me) joinNow(t); });
 (async () => {
-  try { await enter(); }
+  if (pinToken) { $("msg").hidden = true; return step("newPinForm"); }
+  try { await enter(); await joinNow(); }
   catch (e) {
-    if (e.status === 401) step(iphone && !installed() ? "install" : "codeForm");
+    if (e.status === 401 && token) await look();
+    else if (e.status === 401) step(iphone && !installed() ? "install" : "codeForm");
     else { $("msg").hidden = false; $("msg").textContent = e.say || "Can't open the board. Close the app and try again."; }
   }
 })();
@@ -126,7 +155,7 @@ async function subscribe() {
   const old = sub?.options?.applicationServerKey;
   if (old && String(new Uint8Array(old)) !== String(k)) { await sub.unsubscribe(); sub = null; }
   sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
-  await api("/alerts", { method: "POST", body: { sub: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+  await api("/alerts", { method: "POST", body: { sub: sub.toJSON(), tz: tzNow() } });
   on = true; bars();
 }
 // each time the app opens, make sure the server still has this phone
@@ -149,7 +178,7 @@ async function turnOff() {
 function bars() {
   if (!me) return;
   $("alertBar").hidden = on || !can || Notification.permission !== "default";
-  $("alertState").textContent = on ? "On. You get nudges, a heads up when someone has a bad day, an 8am reminder to weigh in and an 8pm reminder to log your day. The reminders skip you if it's already done."
+  $("alertState").textContent = on ? "On. You get nudges, a heads up when someone has a bad day, comments on your posts, your morning checklist and an 8pm reminder to log your day. The reminders skip you if it's already done."
     : !can ? (iphone && !installed() ? "Add the app to your home screen and open it from there to get alerts." : "This browser can't get alerts.")
     : Notification.permission === "denied" ? "Blocked. Turn them on in your phone's Settings, under Notifications." : "Off.";
   $("alertSwitch").textContent = on ? "Turn off alerts" : "Turn on alerts"; $("alertSwitch").className = on ? "" : "go"; $("alertSwitch").hidden = !can;
@@ -169,7 +198,7 @@ $("gear").onclick = () => {
   $("resetWho").replaceChildren(...Object.entries(lists.people).filter(([p, x]) => p !== me && !x.open).map(([p, x]) => new Option(x.name, p)));
   $("resetForm").hidden = !$("resetWho").options.length; $("settings").showModal();
 };
-form("resetForm", async () => { const s = $("resetWho"), n = s.selectedOptions[0].text; await api("/resetpin", { method: "POST", body: { id: s.value } }); say(n + " can now log in and make a new PIN."); await load(); $("settings").close(); });
+form("resetForm", async () => { const s = $("resetWho"), n = s.selectedOptions[0].text; const o = await api("/resetpin", { method: "POST", body: { id: s.value } }); if (o.link) { await navigator.clipboard?.writeText(o.link).catch(() => {}); return say("Link copied. Send it to " + n + ". It works for one day."); } say(n + " can now log in and make a new PIN."); await load(); $("settings").close(); });
 form("importForm", async () => {
   const f = $("importFile").files[0]; if (!f) return say("Choose the file first.");
   let docs; try { docs = JSON.parse(await f.text()).docs; } catch { return say("That's not the right file."); }

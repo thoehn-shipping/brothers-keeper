@@ -2,6 +2,13 @@
   "name": "brothers-keeper",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "node test/dev.mjs", "test": "node --test test/api.test.mjs" },
-  "dependencies": { "@netlify/blobs": "^11.1.15", "web-push": "^3.6.7" }
+  "scripts": {
+    "dev": "node test/dev.mjs",
+    "test": "node --test test/api.test.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.15",
+    "nodemailer": "^11.4.1",
+    "web-push": "^3.6.7"
+  }
 }
