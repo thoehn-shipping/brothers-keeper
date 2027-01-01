@@ -8,9 +8,9 @@ let line = Promise.resolve(); const oneAtATime = (a, o) => o?.method?.toUpperCas
 const store = getStore({ fetch: oneAtATime, name: "k", siteID: "s", token: "t", edgeURL: u, uncachedEdgeURL: u, consistency: "strong" });
 test.after(() => srv.stop());
 const T = "my972cq2lijv5j", K = "my8zhvn35bnoyg", D = "my97dad0k1q2w3";
-let ip = "1", now, guess = { calories: 520.4, protein: 38 }, asked;
+let ip = "1", now, mails = [], mailOn = true, guess = { calories: 520.4, protein: 38 }, asked;
 async function call(method, p, body, cookie = "", raw) {
-  const r = await handle(new Request("https://x.test/api" + p, { method, headers: { "x-bk": "1", cookie }, body: raw || (body && JSON.stringify(body)) }), { store, ip, code: "our-family", now, ask: async q => { asked = q; return guess; } });
+  const r = await handle(new Request("https://x.test/api" + p, { method, headers: { "x-bk": "1", cookie }, body: raw || (body && JSON.stringify(body)) }), { store, ip, code: "our-family", now, ask: async q => { asked = q; return guess; }, mail: async m => { if (mailOn) mails.push(m); return mailOn; } });
   const type = r.headers.get("content-type"); return { s: r.status, b: type === "application/json" ? await r.json() : null, c: (r.headers.get("set-cookie") || "").split(";")[0] };
 }
 const login = (id, pin) => call("POST", "/login", { code: "Our-Family ", id, pin });
@@ -42,7 +42,7 @@ test("only your own things", async () => {
   assert.equal((await save(kev, "update", "posts", "post0001", { props: { [K]: true } }, at)).s, 200);
   assert.equal((await save(tim, "update", "posts", "post0001", { caption: "4 mile run" }, at)).s, 200);
   const l = (await call("GET", "/state", null, kev)).b.lists;
-  assert.deepEqual(l.posts.post0001.props, { [K]: true }); assert.equal(l.posts.post0001.caption, "4 mile run"); assert.equal(l.weights[T + "_2026-12-30"].lb, 190);
+  assert.deepEqual(l.posts.post0001.props, { [K]: true }); assert.equal(l.posts.post0001.caption, "4 mile run"); assert.equal(l.weights[T + "_2026-12-30"].lb, undefined); assert.equal(l.weights[T + "_2026-12-30"].pid, T);
   assert.equal((await call("POST", "/resetpin", { id: T }, kev)).s, 403);
 });
 test("nudge sends a real, encrypted alert at once", async () => {
@@ -89,15 +89,17 @@ test("likes on check-ins, and no answer by midnight is a bad day", async () => {
   now = new Date("2027-01-03T05:01:00Z"); const s = (await call("GET", "/state", null, tim)).b; assert.deepEqual(Object.keys(s.lists.cheats), [K + "_2027-01-01"]); assert.equal(s.lists.cheats[K + "_2027-01-01"].auto, true);
   assert.deepEqual(s.lists.checks[id].props, { [K]: true }); assert.equal((await call("GET", "/rev", null, tim)).b.rev, s.rev); now = undefined;
 });
-test("privacy switches are enforced by the server", async () => {
-  const see = async c => (await call("GET", "/state", null, c)).b.lists, w = T + "_2026-12-30", set = priv => save(tim, "set", "profile", T, { pid: T, priv });
-  await save(tim, "set", "goals", T, { pid: T, items: ["Diet: x"] }); await save(tim, "set", "plans", T, { pid: T, crossfit: 4 });
-  let k = await see(kev); assert.ok(k.weights[w] && k.goals[T] && k.plans[T]); assert.ok(!k.food[w] && !k.diet[T]);
-  await set({ weight: true, habits: true, plan: true, food: true }); k = await see(kev); assert.ok(!k.weights[w] && !k.goals[T] && !k.plans[T] && !k.food[w] && !k.diet[T]);
-  const mine = await see(tim); assert.ok(mine.weights[w] && mine.goals[T] && mine.plans[T] && mine.diet[T]);
-  await save(tim, "set", "aims", T, { pid: T, text: "Hyrox" }); assert.equal((await see(kev)).aims[T].text, "Hyrox"); await set({ goal: true }); assert.ok(!(await see(kev)).aims[T] && (await see(tim)).aims[T]);
-  await set({ food: false }); k = await see(kev); assert.ok(k.weights[w] && k.food[w].items.a.cal === 777 && k.diet[T].cal === 2400); assert.deepEqual(k.notes, {});
-  await set({}); k = await see(kev); assert.ok(!k.food[w]); assert.equal((await save(kev, "set", "profile", T, { pid: K, priv: {} })).s, 403);
+test("private unless you share it, and the server does the hiding", async () => {
+  const see = async c => (await call("GET", "/state", null, c)).b.lists, w = T + "_2026-12-30", day = T + "_2026-12-30", set = x => save(tim, "set", "profile", T, { pid: T, ...x });
+  await save(tim, "set", "goals", T, { pid: T, items: ["Diet: x"] }); await save(tim, "set", "plans", T, { pid: T, crossfit: 4 }); await save(tim, "set", "aims", T, { pid: T, text: "Hyrox" });
+  const none = k => assert.ok(k.weights[w] && !k.weights[w].lb && !k.goals[T] && !k.plans[T] && !k.aims[T] && !k.food[day] && !k.diet[T]);
+  none(await see(kev)); const mine = await see(tim); assert.ok(mine.weights[w].lb && mine.goals[T] && mine.plans[T] && mine.diet[T] && mine.aims[T]);
+  // choices made before this update: only calories someone chose to show stay shown
+  await store.setJSON("own/" + T, { ...(await store.get("own/" + T, { type: "json" })), profile: { [T]: { pid: T, priv: { weight: false, habits: false, goal: false, plan: false, food: false } } } });
+  let k = await see(kev); assert.ok(k.diet[T] && !k.goals[T] && !k.plans[T] && !k.aims[T]);
+  await set({ share: { habits: true, goal: true } }); k = await see(kev); assert.ok(k.goals[T] && k.aims[T].text === "Hyrox" && !k.plans[T] && !k.diet[T]); assert.equal(k.profile[T].share.habits, true);
+  await call("POST", "/me", { shareWeight: true }, tim); assert.equal((await see(kev)).weights[w].lb, 190); await call("POST", "/me", { shareWeight: false }, tim);
+  await set({ share: {} }); none(await see(kev)); assert.deepEqual((await see(kev)).notes, {}); assert.equal((await save(kev, "set", "profile", T, { pid: K, share: {} })).s, 403);
 });
 test("month end: tells the loser and the winner, once, when it's final", async () => {
   const s2 = getStore({ fetch: oneAtATime, name: "k2", siteID: "s", token: "t", edgeURL: u, uncachedEdgeURL: u, consistency: "strong" }), keep = {}, off = {};
@@ -120,10 +122,16 @@ test("8pm reminder: only at 8pm where you are, once, and only what's missing", a
   assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T01:00:05Z")), [T]); assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T01:30:00Z")), []);
   assert.deepEqual(sent, [["tim", "Not logged yet: breakfast and dinner."]]);
   assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T04:00:05Z")), [K]);
-  // 8am: Kevin weighed in, Tim didn't
-  sent.length = 0; await save(kev, "set", "weights", K + "_2026-12-31", { pid: K, date: "2026-12-31", lb: 200 });
-  assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T13:00:05Z")), [T]); assert.deepEqual(await reminders(store, "https://x.test", new Date("2026-12-31T16:00:05Z")), []);
-  assert.deepEqual(sent, [["tim", "Time to weigh in and check in on yesterday."]]);
+  // the morning checklist comes at 7:00 unless you pick another time, once, and not if it's all done
+  sent.length = 0; const at = s => reminders(store, "https://x.test", new Date(s));
+  await save(tim, "set", "goals", T, { pid: T, habits: [{ id: "habit001", t: "Diet: clean", rem: true, on: true }, { id: "habit002", t: "Sleep: 10:30", rem: false, on: true }, { id: "habit003", t: "Run", rem: true, on: false }] });
+  assert.deepEqual(await at("2026-12-31T11:30:05Z"), []); assert.deepEqual(await at("2026-12-31T12:00:05Z"), [T]); assert.deepEqual(await at("2026-12-31T12:30:05Z"), []);
+  assert.deepEqual(sent, [["tim", "☐ Weigh in\n☐ Streak check: did yesterday's streak continue or break?\n• Diet: clean"]]);
+  assert.equal((await call("POST", "/me", { rem: { time: "6:15" } }, kev)).s, 400); assert.equal((await call("POST", "/me", { rem: { time: "05:30" } }, kev)).s, 200);
+  await save(kev, "set", "weights", K + "_2026-12-31", { pid: K, date: "2026-12-31", lb: 200 }); sent.length = 0;
+  assert.deepEqual(await at("2026-12-31T13:30:05Z"), [K]); assert.match(sent[0][1], /^✓ Weigh in\n☐ Streak/);
+  await save(kev, "set", "checks", K + "_2026-12-31", { pid: K, date: "2026-12-31", kept: true }); await save(kev, "set", "weights", K + "_2027-01-01", { pid: K, date: "2027-01-01", lb: 200 });
+  assert.deepEqual(await at("2027-01-01T13:30:05Z"), []);
   webpush.sendNotification = real;
 });
 test("photos, import, pin reset, too many tries", async () => {
@@ -133,4 +141,69 @@ test("photos, import, pin reset, too many tries", async () => {
   assert.equal((await call("POST", "/import", { docs: [{ col: "goals", id: K, data: { pid: K, items: ["Sleep: 10"] } }] }, tim)).b.added, 1);
   assert.equal((await call("POST", "/resetpin", { id: K }, tim)).s, 200); assert.equal((await call("GET", "/state", null, kev)).s, 401);
   ip = "9"; let last; for (let i = 0; i < 11; i++) last = await call("POST", "/names", { code: "guess" + i }); assert.equal(last.s, 429);
+});
+
+// ---------- groups ----------
+const st = async c => (await call("GET", "/state", null, c)).b.lists, tok = l => l.split("join=")[1];
+let amy, A;
+test("the board that was there is Tim's group, and nothing else changed", async () => {
+  ip = "20"; kev = (await login(K, "9999")).c; const l = await st(tim), g = l.groups.family;
+  assert.equal(g.owner, T); assert.deepEqual(g.members.slice(0, 2), [K, T]); assert.equal(g.members.length, 4); assert.equal(l.posts.post0001.caption, "4 mile run");
+});
+test("invites: 7 days, one use, resend and take back by the sender only", async () => {
+  const inv = (c, email, gid = "family") => call("POST", "/invite", { gid, email }, c);
+  assert.equal((await inv(kev, "nope")).s, 400); const r = (await inv(kev, "Amy@Mail.com")).b; assert.equal(r.sent, true); assert.equal(mails.at(-1).to, "amy@mail.com"); assert.ok(mails.at(-1).link.includes("#join="));
+  const v = (await st(kev)).groups.family.invites[0]; assert.ok(Math.abs(v.exp - Date.now() - 7 * 864e5) < 5000); assert.deepEqual((await st(tim)).groups.family.invites, []);
+  assert.equal((await call("POST", "/invite/revoke", { id: v.id }, tim)).s, 403); assert.equal((await call("POST", "/invite/resend", { id: v.id }, tim)).s, 403);
+  const two = (await call("POST", "/invite/resend", { id: v.id }, kev)).b; assert.equal((await call("POST", "/join/look", { token: tok(r.link) })).s, 410);
+  const look = (await call("POST", "/join/look", { token: tok(two.link) })).b; assert.deepEqual(look, { group: "Brother's Keeper", from: "Kevin", email: "amy@mail.com", known: false });
+  assert.equal(JSON.stringify(await store.get("invites")).includes(tok(two.link)), false);
+  await call("POST", "/invite/revoke", { id: v.id }, kev); assert.equal((await call("POST", "/join", { token: tok(two.link), name: "Amy", pin: "123456" })).s, 410);
+  const three = (await inv(kev, "amy@mail.com")).b, real = Date.now; Date.now = () => real() + 8 * 864e5; assert.equal((await call("POST", "/join/look", { token: tok(three.link) })).s, 410); Date.now = real;
+});
+test("a second group: private, posts go to both, and outsiders see nothing", async () => {
+  const g2 = (await call("POST", "/group", { name: "Gym", rules: "Show up" }, tim)).b.id; assert.equal((await st(kev)).groups[g2], undefined);
+  assert.equal((await call("POST", "/group/edit", { gid: g2, name: "x" }, kev)).s, 403); assert.equal((await call("POST", "/invite", { gid: g2, email: "a@b.co" }, kev)).s, 403);
+  mailOn = false; const r = (await call("POST", "/invite", { gid: g2, email: "amy@mail.com" }, tim)).b; assert.equal(r.sent, false); mailOn = true;
+  assert.equal((await call("POST", "/join", { token: tok(r.link), name: "Tim", pin: "123456" })).s, 400); assert.equal((await call("POST", "/join", { token: tok(r.link), name: "Amy", pin: "1234" })).s, 400);
+  const j = await call("POST", "/join", { token: tok(r.link), name: "Amy", pin: "123456", tz: "America/Chicago" }); assert.equal(j.s, 200); amy = j.c; A = j.b.me;
+  assert.equal((await call("POST", "/join", { token: tok(r.link), name: "Bob", pin: "123456" })).s, 410);
+  const a = await st(amy); assert.deepEqual(Object.keys(a.people).sort(), [A, T].sort()); assert.deepEqual(Object.keys(a.groups), [g2]); assert.ok(!JSON.stringify(a).includes("mail.com\",\"pub\":true"));
+  assert.ok(a.posts.post0001 && !Object.values(a.posts).some(p => p.pid === K)); assert.equal((await st(kev)).people[A], undefined);
+  await save(tim, "set", "posts", "both0001", { pid: T, date: "2026-12-31", kind: "snack", caption: "x", groups: ["fake"] }); assert.deepEqual((await st(amy)).posts.both0001.groups.sort(), ["family", g2].sort());
+  const kp = { pid: K, date: "2026-12-31", kind: "snack", caption: "k" }; await save(kev, "set", "posts", "kevs0001", kp);
+  assert.equal((await save(amy, "update", "posts", "kevs0001", { props: { [A]: "🔥" } }, kp)).s, 403); assert.equal((await call("POST", "/comment", { on: "posts/kevs0001", pid: K, date: kp.date, text: "hi" }, amy)).s, 403);
+  assert.equal((await save(amy, "set", "nudges", K + "_" + A, { from: A, to: K, text: "hey", at: "x", seen: false })).s, 403);
+  const pic = (await call("POST", "/photo", null, kev, new Uint8Array([0xff, 0xd8, 0xff, 5]))).b.id; assert.equal((await call("GET", "/photo/" + pic, null, amy)).s, 404); assert.equal((await call("GET", "/photo/" + pic, null, tim)).s, 200);
+  // public: now anyone on the app can see him
+  await call("POST", "/me", { pub: true }, kev); assert.ok((await st(amy)).posts.kevs0001); assert.equal((await save(amy, "update", "posts", "kevs0001", { props: { [A]: "🔥" } }, kp)).s, 200);
+  assert.equal((await st(tim)).names[A], undefined); await call("POST", "/me", { pub: false }, kev); assert.equal((await st(amy)).posts.kevs0001, undefined);
+});
+test("reactions and comments", async () => {
+  const at = { pid: T, date: "2026-12-31" }, on = { on: "posts/both0001", ...at };
+  assert.equal((await save(amy, "update", "posts", "both0001", { props: { [A]: "👏" } }, at)).s, 200); assert.equal((await save(amy, "update", "posts", "both0001", { props: { [A]: "<b>" } }, at)).s, 403);
+  const c = (await call("POST", "/comment", { ...on, text: "nice work" }, amy)).b.id; assert.ok(c); assert.equal((await call("POST", "/comment", { ...on, text: " " }, amy)).s, 400);
+  const k = await st(kev); assert.equal(k.comments[c].text, "nice work"); assert.equal(k.names[A].name, "Amy"); assert.equal(k.posts.both0001.props[A], "👏");
+  assert.equal((await call("POST", "/comment/delete", { ...on, id: c }, kev)).s, 403); assert.equal((await call("POST", "/comment/delete", { ...on, id: c }, tim)).s, 200); assert.equal((await st(amy)).comments[c], undefined);
+  await save(tim, "set", "weights", T + "_2026-12-31", { pid: T, date: "2026-12-31", lb: 188 }); assert.equal((await save(kev, "update", "weights", T + "_2026-12-31", { props: { [K]: "💪" } })).s, 200);
+  assert.equal(JSON.stringify(await st(kev)).includes("188"), false);
+});
+test("email login, forgotten PIN, and the family list never shows invited people", async () => {
+  ip = "30"; assert.equal((await call("POST", "/elogin", { email: "AMY@mail.com", pin: "123456" })).b.me, A); assert.equal((await call("POST", "/elogin", { email: "amy@mail.com", pin: "000000" })).s, 401);
+  assert.equal((await call("POST", "/me", { email: "amy@mail.com" }, tim)).s, 400); await call("POST", "/me", { email: "tim@mail.com" }, tim); assert.equal((await call("POST", "/elogin", { email: "tim@mail.com", pin: "1234" })).s, 401);
+  assert.equal(JSON.stringify(await st(kev)).includes("tim@mail.com"), false); assert.equal((await call("POST", "/names", { code: "our-family" })).b.people.length, 4); assert.equal((await login(A, "123456")).s, 400);
+  await call("POST", "/forgot", { email: "amy@mail.com" }); const t2 = mails.at(-1).link.split("pin=")[1]; assert.equal((await call("POST", "/newpin", { token: t2, pin: "654321" })).b.me, A);
+  assert.equal((await call("POST", "/newpin", { token: t2, pin: "654321" })).s, 410); assert.equal((await call("GET", "/state", null, amy)).s, 401); amy = (await call("POST", "/elogin", { email: "amy@mail.com", pin: "654321" })).c;
+});
+test("removing, leaving, and who takes over", async () => {
+  const r = (await call("POST", "/invite", { gid: "family", email: "amy@mail.com" }, tim)).b; assert.equal((await call("POST", "/join", { token: tok(r.link) }, amy)).s, 200); assert.equal(Object.keys((await st(amy)).groups).length, 2);
+  assert.equal((await call("POST", "/group/remove", { gid: "family", pid: D }, kev)).s, 403); assert.equal((await call("POST", "/group/remove", { gid: "family", pid: D }, tim)).s, 200); assert.equal((await st(tim)).groups.family.members.includes(D), false);
+  await call("POST", "/group/leave", { gid: "family" }, tim); let g = (await st(kev)).groups.family; assert.equal(g.owner, K); assert.equal(g.news.admin, K); assert.equal(g.news.left, "Tim"); // Kevin was there before Amy
+  await call("POST", "/group/leave", { gid: "family" }, kev); g = (await st(amy)).groups.family; assert.equal(g.owner, A); // Sean hasn't joined, so it skips him
+  assert.equal((await st(kev)).people[A], undefined); assert.equal((await st(tim)).posts.post0001.caption, "4 mile run");
+});
+test("habits: five in use, archived ones are kept", async () => {
+  const h = (n, x = {}) => ({ id: "habit00" + n, t: "H" + n, rem: true, on: true, ...x }), put = l => save(tim, "set", "goals", T, { pid: T, habits: l });
+  assert.equal((await put([1, 2, 3, 4, 5, 6].map(n => h(n)))).s, 400); assert.equal((await put([h(1), h(2, { on: false }), h(3, { gone: true })])).s, 200);
+  assert.deepEqual((await st(tim)).goals[T].items, ["H1"]); assert.equal((await st(tim)).goals[T].habits.length, 3); assert.equal((await st(amy)).goals[T], undefined); await save(tim, "set", "profile", T, { pid: T, share: { habits: true } }); assert.deepEqual((await st(amy)).goals[T].items, ["H1"]); assert.equal((await st(amy)).goals[T].habits, undefined);
 });

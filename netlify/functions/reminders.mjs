@@ -1,4 +1,4 @@
-// Runs at the top of every hour. At 8am and 8pm, wherever you are, it reminds you if something isn't logged.
+// Runs every half hour. Sends each person's morning checklist at the time they picked, and the 8pm reminder.
 import { getStore } from "@netlify/blobs";
 import { reminders } from "../../lib/server.mjs";
 
@@ -7,4 +7,4 @@ export default async () => {
   console.log("reminders sent:", told.length);
 };
 
-export const config = { schedule: "0 * * * *" };
+export const config = { schedule: "*/30 * * * *" };
