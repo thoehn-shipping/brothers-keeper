@@ -39,7 +39,7 @@ There is no build step and no framework. Data and photos live in Netlify Blobs, 
 - Alerts: the morning checklist at each person's own time (7:00 to start), 8pm if the day isn't logged, nudges, comments, someone falling off, a new admin, and who owes on the 1st.
 
 ## Don't break these
-- Notes are private, always. Calories and protein are hidden unless their owner shares them. The weight number is hidden unless its owner turns on "Share my weight number". Habits, goal and plan can each be hidden. Hiding happens in `state()` in `server.mjs`, so hidden data never reaches another phone. Never do it only on the page.
+- Notes are private, always. Weight number, habits, goal, weekly plan, calories and protein are private unless their owner shares them. Name, streak, Bad Days, posts, and workout, meal and snack counts always show to people who can see you. Hiding happens in `state()` in `server.mjs`, so hidden data never reaches another phone. Never do it only on the page.
 - Don't rename or delete stored data, and don't change the ids in `ROSTER`: people's history hangs on them. Never delete saved data without asking.
 - Calorie goals under 1,200 are refused. Keep that.
 - Inputs stay 16px or larger, or iPhones zoom in and the page looks cut off.

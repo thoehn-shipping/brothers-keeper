@@ -89,16 +89,17 @@ test("likes on check-ins, and no answer by midnight is a bad day", async () => {
   now = new Date("2027-01-03T05:01:00Z"); const s = (await call("GET", "/state", null, tim)).b; assert.deepEqual(Object.keys(s.lists.cheats), [K + "_2027-01-01"]); assert.equal(s.lists.cheats[K + "_2027-01-01"].auto, true);
   assert.deepEqual(s.lists.checks[id].props, { [K]: true }); assert.equal((await call("GET", "/rev", null, tim)).b.rev, s.rev); now = undefined;
 });
-test("privacy switches are enforced by the server", async () => {
-  const see = async c => (await call("GET", "/state", null, c)).b.lists, w = T + "_2026-12-30", set = priv => save(tim, "set", "profile", T, { pid: T, priv });
-  await save(tim, "set", "goals", T, { pid: T, items: ["Diet: x"] }); await save(tim, "set", "plans", T, { pid: T, crossfit: 4 });
-  let k = await see(kev); assert.ok(k.weights[w] && !k.weights[w].lb && k.goals[T] && k.plans[T]); assert.ok(!k.food[w] && !k.diet[T]);
+test("private unless you share it, and the server does the hiding", async () => {
+  const see = async c => (await call("GET", "/state", null, c)).b.lists, w = T + "_2026-12-30", day = T + "_2026-12-30", set = x => save(tim, "set", "profile", T, { pid: T, ...x });
+  await save(tim, "set", "goals", T, { pid: T, items: ["Diet: x"] }); await save(tim, "set", "plans", T, { pid: T, crossfit: 4 }); await save(tim, "set", "aims", T, { pid: T, text: "Hyrox" });
+  const none = k => assert.ok(k.weights[w] && !k.weights[w].lb && !k.goals[T] && !k.plans[T] && !k.aims[T] && !k.food[day] && !k.diet[T]);
+  none(await see(kev)); const mine = await see(tim); assert.ok(mine.weights[w].lb && mine.goals[T] && mine.plans[T] && mine.diet[T] && mine.aims[T]);
+  // choices made before this update: only calories someone chose to show stay shown
+  await store.setJSON("own/" + T, { ...(await store.get("own/" + T, { type: "json" })), profile: { [T]: { pid: T, priv: { weight: false, habits: false, goal: false, plan: false, food: false } } } });
+  let k = await see(kev); assert.ok(k.diet[T] && !k.goals[T] && !k.plans[T] && !k.aims[T]);
+  await set({ share: { habits: true, goal: true } }); k = await see(kev); assert.ok(k.goals[T] && k.aims[T].text === "Hyrox" && !k.plans[T] && !k.diet[T]); assert.equal(k.profile[T].share.habits, true);
   await call("POST", "/me", { shareWeight: true }, tim); assert.equal((await see(kev)).weights[w].lb, 190); await call("POST", "/me", { shareWeight: false }, tim);
-  await set({ habits: true, plan: true, food: true }); k = await see(kev); assert.ok(!k.weights[w].lb && !k.goals[T] && !k.plans[T] && !k.food[w] && !k.diet[T]);
-  const mine = await see(tim); assert.ok(mine.weights[w].lb && mine.goals[T] && mine.plans[T] && mine.diet[T]);
-  await save(tim, "set", "aims", T, { pid: T, text: "Hyrox" }); assert.equal((await see(kev)).aims[T].text, "Hyrox"); await set({ goal: true }); assert.ok(!(await see(kev)).aims[T] && (await see(tim)).aims[T]);
-  await set({ food: false }); k = await see(kev); assert.ok(k.food[w].items.a.cal === 777 && k.diet[T].cal === 2400); assert.deepEqual(k.notes, {});
-  await set({}); k = await see(kev); assert.ok(!k.food[w]); assert.equal((await save(kev, "set", "profile", T, { pid: K, priv: {} })).s, 403);
+  await set({ share: {} }); none(await see(kev)); assert.deepEqual((await see(kev)).notes, {}); assert.equal((await save(kev, "set", "profile", T, { pid: K, share: {} })).s, 403);
 });
 test("month end: tells the loser and the winner, once, when it's final", async () => {
   const s2 = getStore({ fetch: oneAtATime, name: "k2", siteID: "s", token: "t", edgeURL: u, uncachedEdgeURL: u, consistency: "strong" }), keep = {}, off = {};
@@ -204,5 +205,5 @@ test("removing, leaving, and who takes over", async () => {
 test("habits: five in use, archived ones are kept", async () => {
   const h = (n, x = {}) => ({ id: "habit00" + n, t: "H" + n, rem: true, on: true, ...x }), put = l => save(tim, "set", "goals", T, { pid: T, habits: l });
   assert.equal((await put([1, 2, 3, 4, 5, 6].map(n => h(n)))).s, 400); assert.equal((await put([h(1), h(2, { on: false }), h(3, { gone: true })])).s, 200);
-  assert.deepEqual((await st(tim)).goals[T].items, ["H1"]); assert.equal((await st(tim)).goals[T].habits.length, 3); assert.equal((await st(amy)).goals[T].habits, undefined);
+  assert.deepEqual((await st(tim)).goals[T].items, ["H1"]); assert.equal((await st(tim)).goals[T].habits.length, 3); assert.equal((await st(amy)).goals[T], undefined); await save(tim, "set", "profile", T, { pid: T, share: { habits: true } }); assert.deepEqual((await st(amy)).goals[T].items, ["H1"]); assert.equal((await st(amy)).goals[T].habits, undefined);
 });

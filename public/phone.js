@@ -120,7 +120,7 @@ let invite = null;
 async function look() {
   try { invite = await api("/join/look", { method: "POST", body: { token } }); } catch (e) { token = ""; history.replaceState(null, "", "/"); step("codeForm"); return say(e.say); }
   if (invite.known) { $("emIn").value = invite.email; $("emailHow").textContent = `${invite.from} invited you to ${invite.group}. Log in to join.`; return step("emailForm"); }
-  $("joinTitle").textContent = "Join " + invite.group; $("joinHow").textContent = `${invite.from} invited ${invite.email}. You'll log in with that email and the PIN you make here.`; step("joinForm");
+  $("joinTitle").textContent = "Create your profile"; $("joinHow").textContent = `${invite.from} invited you to ${invite.group}. You'll log in as ${invite.email} with the PIN you make here.`; step("joinForm");
 }
 form("joinForm", async () => {
   await api("/join", { method: "POST", body: { token, name: $("joinName").value, pin: $("joinPin").value, tz: tzNow() } });
