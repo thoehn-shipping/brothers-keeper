@@ -11,7 +11,7 @@ const KIND={meal:'Meal',workout:'Workout'},SLOTS=['breakfast','lunch','dinner'],
 let db,assets,uid=null,me=null,view='today',photo=null,pokeTo=null,floor=iso(-WINDOW),busy=false;
 const people=new Map,posts=new Map,days=new Map,nudges=new Map,loaded={};
 const weights=new Map,goals=new Map,cheats=new Map,plans=new Map,checks=new Map,TYPE={crossfit:'CrossFit',cardio:'Run or cardio',recovery:'Recovery day',other:'Other'};
-const notes=new Map,food=new Map,diet=new Map,profile=new Map,aims=new Map,paid=new Map,groups=new Map,mine=new Map,comments=new Map,strangers=new Map,calls=new Map;let gid='';let wWho=null,woOn=null;
+const notes=new Map,food=new Map,diet=new Map,profile=new Map,aims=new Map,paid=new Map,groups=new Map,mine=new Map,comments=new Map,strangers=new Map,calls=new Map;let gid=null;let wWho=null,woOn=null;
 
 /* saving */
 const chain={};
@@ -24,7 +24,8 @@ function fail(e){console.warn(e);toast(e?.say||"That didn't save. Check your con
 const everyone=()=>[...people].sort((a,b)=>String(a[1].at).localeCompare(String(b[1].at)));
 /* the board opens to Everyone: you, then people with public profiles. Or it shows one of your groups */
 const myGroups=()=>[...groups.values()].sort((a,b)=>String(a.joined?.[me]).localeCompare(String(b.joined?.[me])));
-const group=()=>groups.get(gid);
+/* opens to whatever this person had open last on this phone */
+const group=()=>{if(gid===null&&me)gid=store.get('bk-last-'+me)||'';return groups.get(gid)};
 const order=()=>{const g=group();return everyone().filter(([p,x])=>g?g.members.includes(p):p===me||x.pub&&!x.open)};
 /* the last thing each person did. Whoever posted last goes first */
 const lastOf=p=>{let b=null;for(const[m,t]of[[posts,0],[checks,'Check-in'],[cheats,'Check-in'],[weights,'Weigh-in']])for(const x of m.values())if(x.pid===p&&!x.auto&&x.at&&(!b||x.at>b.at))b={at:x.at,t:t||what(x)};return b};
@@ -93,7 +94,7 @@ const gpic=g=>/^[a-f0-9]{32}$/.test(g?.photo||'')?`<img src="/api/photo/${g.phot
 const chip=(on,attr,t)=>`<button ${attr} aria-pressed="${on}">${esc(t)}</button>`;
 function callBar(){return[...calls].map(([k,c])=>`<div class="call"><span class="grow"><b>${esc(c.from)}</b> invited you to <b>${esc(c.group)}</b></span><button data-accept="${esc(k)}">Join</button><button class="text" data-decline="${esc(k)}">No thanks</button></div>`).join('')}
 const waiting=g=>g.asks?.length?`${g.asks.length} waiting to join`:'';
-function switchList(){const l=myGroups(),now=group();return`<button class="gsel" data-group="" aria-pressed="${!now}"><span class="gpic"><span>★</span></span><span><b>Everyone</b><small>People with public profiles, opens first</small></span><span aria-hidden="true">${now?'':'✓'}</span></button>`+l.map((g,i)=>`<button class="gsel" data-group="${esc(g.id)}" aria-pressed="${g===now}"><span class="gpic">${gpic(g)}</span><span><b>${esc(g.name)}</b><small>${[g.members.length+(g.members.length===1?' person':' people'),waiting(g)].filter(Boolean).join(', ')}</small></span><span aria-hidden="true">${g===now?'✓':''}</span></button>`).join('')}
+function switchList(){const l=myGroups(),now=group();return`<button class="gsel" data-group="" aria-pressed="${!now}"><span class="gpic"><span>★</span></span><span><b>Everyone</b><small>People with public profiles</small></span><span aria-hidden="true">${now?'':'✓'}</span></button>`+l.map((g,i)=>`<button class="gsel" data-group="${esc(g.id)}" aria-pressed="${g===now}"><span class="gpic">${gpic(g)}</span><span><b>${esc(g.name)}</b><small>${[g.members.length+(g.members.length===1?' person':' people'),waiting(g)].filter(Boolean).join(', ')}</small></span><span aria-hidden="true">${g===now?'✓':''}</span></button>`).join('')}
 const lines=t=>esc(t||'').replace(/\n/g,'<br>');
 function groupView(){const g=group(),new1='<div class="row"><button class="grow" data-find>Find a group</button><button class="grow" data-newgroup>+ New group</button></div>';
  if(!g)return`<div class="wrap stack gv"><h2>Your groups</h2>${myGroups().map(x=>`<button class="gsel" data-group="${esc(x.id)}"><span class="gpic">${gpic(x)}</span><span><b>${esc(x.name)}</b><small>${[x.members.length+(x.members.length===1?' person':' people'),waiting(x)].filter(Boolean).join(', ')}</small></span><span aria-hidden="true">›</span></button>`).join('')||'<p>You\'re not in one yet. Find one and ask to join, or start your own.</p>'}${new1}<button data-joinlink>I have an invite link</button><section class="gcard"><h3>Everyone</h3><p>The main page shows people who made their profile public. ${mine.get(me)?.pub?"You're on it.":"You're not on it."}</p><button data-vis>Change who sees me</button></section></div>`;
@@ -301,7 +302,7 @@ const drawSetAgain=()=>{$('setHabits')._h=null;drawSet()};
 $('emailSet').onsubmit=async e=>{e.preventDefault();try{$('myEmail').blur();await acct({email:$('myEmail').value.trim()});toast('Email saved.')}catch(err){fail(err)}};
 /* groups, invites, comments and profiles */
 const call=async(path,body)=>{const o=await window.keeper.api(path,{method:'POST',body});await window.keeper.load();return o};
-function showGroup(g){gid=g;scrollTo(0,0);draw()}
+function showGroup(g){gid=g;store.set('bk-last-'+me,g);scrollTo(0,0);draw()}
 let findT,findN=0;
 async function find(){const n=++findN;try{const{found}=await window.keeper.api('/group/find',{method:'POST',body:{q:$('fdIn').value}});if(n!==findN)return;put($('fdList'),found.map(g=>`<div class="ginv"><span><b>${esc(g.name)}</b><small>Run by ${esc(g.admin)}, ${g.size} ${g.size===1?'person':'people'}</small></span>${g.asked?`<button data-unask="${esc(g.id)}">Asked. Cancel</button>`:`<button class="go" data-ask="${esc(g.id)}">Ask to join</button>`}</div>`).join('')||'<p class="dim">No other groups found.</p>')}catch(e){fail(e)}}
 function openFind(){$('fdIn').value='';put($('fdList'),'<p class="dim">Looking…</p>');$('findDlg').showModal();$('fdT').focus();find()}
