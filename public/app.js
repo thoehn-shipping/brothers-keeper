@@ -24,8 +24,11 @@ function fail(e){console.warn(e);toast(e?.say||"That didn't save. Check your con
 const everyone=()=>[...people].sort((a,b)=>String(a[1].at).localeCompare(String(b[1].at)));
 /* the board opens to Everyone: you, then people with public profiles. Or it shows one of your groups */
 const myGroups=()=>[...groups.values()].sort((a,b)=>String(a.joined?.[me]).localeCompare(String(b.joined?.[me])));
-/* opens to whatever this person had open last on this phone */
-const group=()=>{if(gid===null&&me)gid=store.get('bk-last-'+me)||'';return groups.get(gid)};
+/* After Keeper was closed it opens to the page this person picked as home. With no pick, to the last one they had open.
+   A reload while it's still open stays put: "here" lasts only until the app is closed */
+const here={get(){try{return sessionStorage.getItem('bk-here-'+me)}catch{return null}},set(v){try{sessionStorage.setItem('bk-here-'+me,v)}catch{}}};
+const homeOf=()=>store.get('bk-home-'+me)||'last'; /* last, all, or a group */
+const group=()=>{if(gid===null&&me){const h=homeOf();gid=here.get()??(h==='all'?'':h!=='last'?h:store.get('bk-last-'+me)||'');here.set(gid)}return groups.get(gid)};
 const order=()=>{const g=group();return everyone().filter(([p,x])=>g?g.members.includes(p):p===me||x.pub&&!x.open)};
 /* the last thing each person did. Whoever posted last goes first */
 const lastOf=p=>{let b=null;for(const[m,t]of[[posts,0],[checks,'Check-in'],[cheats,'Check-in'],[weights,'Weigh-in']])for(const x of m.values())if(x.pid===p&&!x.auto&&x.at&&(!b||x.at>b.at))b={at:x.at,t:t||what(x)};return b};
@@ -302,7 +305,9 @@ const drawSetAgain=()=>{$('setHabits')._h=null;drawSet()};
 $('emailSet').onsubmit=async e=>{e.preventDefault();try{$('myEmail').blur();await acct({email:$('myEmail').value.trim()});toast('Email saved.')}catch(err){fail(err)}};
 /* groups, invites, comments and profiles */
 const call=async(path,body)=>{const o=await window.keeper.api(path,{method:'POST',body});await window.keeper.load();return o};
-function showGroup(g){gid=g;store.set('bk-last-'+me,g);scrollTo(0,0);draw()}
+function showGroup(g){gid=g;store.set('bk-last-'+me,g);here.set(g);scrollTo(0,0);draw()}
+function drawHome(){const h=homeOf();$('homeSel').innerHTML='<option value="last">The last one I had open</option><option value="all">Everyone</option>'+myGroups().map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');$('homeSel').value=h==='last'||h==='all'||groups.has(h)?h:'last'}
+$('homeSel').onchange=()=>{store.set('bk-home-'+me,$('homeSel').value);toast('Saved. Keeper opens there after it\'s been closed.')};
 let findT,findN=0;
 async function find(){const n=++findN;try{const{found}=await window.keeper.api('/group/find',{method:'POST',body:{q:$('fdIn').value}});if(n!==findN)return;put($('fdList'),found.map(g=>`<div class="ginv"><span><b>${esc(g.name)}</b><small>Run by ${esc(g.admin)}, ${g.size} ${g.size===1?'person':'people'}</small></span>${g.asked?`<button data-unask="${esc(g.id)}">Asked. Cancel</button>`:`<button class="go" data-ask="${esc(g.id)}">Ask to join</button>`}</div>`).join('')||'<p class="dim">No other groups found.</p>')}catch(e){fail(e)}}
 function openFind(){$('fdIn').value='';put($('fdList'),'<p class="dim">Looking…</p>');$('findDlg').showModal();$('fdT').focus();find()}
@@ -372,7 +377,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.unsay)return void call('/comment/delete',{...talkAt(),id:d.unsay}).catch(fail);
  if(d.prof)return openProf(d.prof);
  if('group'in d){$('switchDlg').close();return showGroup(d.group)}
- if('switch'in d){put($('swList'),switchList());$('switchDlg').showModal();return $('swT').focus()}
+ if('switch'in d){put($('swList'),switchList());drawHome();$('switchDlg').showModal();return $('swT').focus()}
  if(('find'in d||'newgroup'in d||'joinlink'in d)&&$('switchDlg').open)$('switchDlg').close();
  if('find'in d)return openFind();
  if(d.ask)return void call('/group/ask',{gid:d.ask}).then(()=>{find();toast('Asked. You get in when their admin says yes.')}).catch(fail);
